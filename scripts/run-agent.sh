@@ -29,7 +29,7 @@
 #   port = 8787
 #   bind = 127.0.0.1
 #   root = ~/agent-ws                # 仅 root / skills 会展开开头的 ~
-#   model = glm-5.3
+#   model = deepseek-flash
 #   base-url = http://127.0.0.1:8900/v1
 #   allow-host = *.corp.com, api.example.com    # 可逗号分隔，也可写成多行；http 与浏览器共用的白名单
 #   enable-http = true                          # 装配 http 工具（不写则不装配；单独写=全拒，配 allow-host 放行）

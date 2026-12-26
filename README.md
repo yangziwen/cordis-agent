@@ -85,9 +85,9 @@ mvn package -DskipTests
 凭证仅从环境变量读取（OpenAI 兼容；换成 vLLM / Ollama / DeepSeek 等兼容端点时只改 base 地址）：
 
 ```bash
-export CORDIS_JAVA_APP_ID=<你的 OpenAI API Key>              # 必填（作为 Bearer Token 发送）
-export CORDIS_JAVA_BASE_URL=https://api.openai.com/v1   # 必填（填到 /v1 这一级即可）
-export CORDIS_JAVA_MODEL=gpt-4o                         # 可选，不设用默认模型
+export CORDIS_JAVA_APP_ID=<你的 API Key>               # 必填（作为 Bearer Token 发送）
+export CORDIS_JAVA_BASE_URL=https://api.deepseek.com    # 可选，默认 https://api.deepseek.com
+export CORDIS_JAVA_MODEL=deepseek-flash                 # 可选，默认 deepseek-flash
 export CORDIS_JAVA_MAX_TOKENS=8192                      # 可选，单次输出上限；不设则不下发，由网关决定
 ```
 
@@ -628,7 +628,7 @@ export CORDIS_JAVA_BASE_URL=https://api.openai.com/v1
 | `--max-steps` | 32 | 单次对话的模型轮数上限；打满后**强制收尾**——不带工具清单再问一次出总结，`stopReason` 仍为 `MAX_STEPS` |
 | `--max-tokens` | 0（不下发） | 单次响应的输出上限（对应 `CORDIS_JAVA_MAX_TOKENS`）；0 表示由网关默认值决定 |
 | `--debug` | 关闭 | 观测模式：SSE 推 `stats` 帧（每次模型调用的历史文本量，按 system/user/assistant/tool 分桶，字符口径），`final` 帧与一次性 JSON 附 `requestCharsByStep`（逐次增长曲线）与 `finalRequestChars`（末次请求 = 历史 + system） |
-| `--model` `--base-url` | `glm-5.3` / 无 | 模型名与 OpenAI 兼容网关地址，见 `--help` |
+| `--model` `--base-url` | `deepseek-flash` / `https://api.deepseek.com` | 模型名与 OpenAI 兼容网关地址，见 `--help` |
 
 ### 把参数放进 cordis.config
 
@@ -639,8 +639,8 @@ export CORDIS_JAVA_BASE_URL=https://api.openai.com/v1
 port = 8787
 bind = 127.0.0.1
 root = ~/agent-ws                # root / skills 会展开开头的 ~
-model = glm-5.3
-base-url = http://127.0.0.1:8900/v1
+model = deepseek-flash
+base-url = https://api.deepseek.com
 allow-host = *.corp.com, api.example.com   # 逗号分隔，也可分多行写；http 与浏览器共用的白名单
 enable-http = true               # 装配 http 工具（不写则不装配；单独写=全拒，配 allow-host 才放行）
 enable-browser = true

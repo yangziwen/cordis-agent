@@ -202,7 +202,9 @@ public final class AgentServer implements AutoCloseable {
 
     public static final String DEFAULT_HOST = "127.0.0.1";
 
-    public static final String DEFAULT_MODEL = "glm-5.3";
+    public static final String DEFAULT_BASE_URL = "https://api.deepseek.com";
+
+    public static final String DEFAULT_MODEL = "deepseek-flash";
 
     public static final String ENV_APP_ID = "CORDIS_JAVA_APP_ID";
 
@@ -1779,8 +1781,8 @@ public final class AgentServer implements AutoCloseable {
         System.out.println("  --max-tokens <n>  单次响应的输出上限（max_tokens），默认 0 = 不下发、"
                 + "由网关决定；模型写大文件被截断时调大（如 8192）");
         System.out.println("  --model <name>    模型名，默认 " + DEFAULT_MODEL);
-        System.out.println("  --base-url <url>  OpenAI 兼容网关地址（无默认值；需设置环境变量 "
-                + ENV_BASE_URL + " 或本参数）");
+        System.out.println("  --base-url <url>  OpenAI 兼容网关地址，默认 " + DEFAULT_BASE_URL
+                + "（也可用环境变量 " + ENV_BASE_URL + " 覆盖）");
         System.out.println("  --allow-write     放行文件写入（默认为只读：写操作被拒绝）");
         System.out.println("  --debug            观测模式：SSE 推 stats 帧、final 带逐次历史文本统计");
         System.out.println("  --allow-host <h>  允许模型访问的主机，可重复（如 api.example.com、"
@@ -1818,7 +1820,7 @@ public final class AgentServer implements AutoCloseable {
     // ---------- 配置 ----------
 
     /**
-     * 服务配置。除 appId 与 baseUrl 需显式提供外，其余字段有可用默认值，链式设置。
+     * 服务配置。除 appId 需显式提供外，其余字段均有可用默认值，链式设置。
      *
      * <p>命令行入口用 {@link #parse(String[])} 组装；宿主直接 new 后按需设置。
      */
@@ -1834,7 +1836,7 @@ public final class AgentServer implements AutoCloseable {
 
         private String appId;
 
-        private String baseUrl;
+        private String baseUrl = DEFAULT_BASE_URL;
 
         private String model = DEFAULT_MODEL;
 
@@ -1909,7 +1911,7 @@ public final class AgentServer implements AutoCloseable {
         public static Config parse(String[] args) {
             Config config = new Config();
             config.appId = env(ENV_APP_ID, null);
-            config.baseUrl = env(ENV_BASE_URL, null);
+            config.baseUrl = env(ENV_BASE_URL, DEFAULT_BASE_URL);
             config.model = env(ENV_MODEL, DEFAULT_MODEL);
             String maxTokens = env(ENV_MAX_TOKENS, null);
             config.maxTokens = maxTokens == null ? 0 : number(ENV_MAX_TOKENS, maxTokens);

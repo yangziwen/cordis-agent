@@ -553,8 +553,8 @@ cat > "$BUNDLE_DIR/cordis.config.example" <<'EOF'
 port = 8787
 bind = 127.0.0.1
 root = ~/agent-ws
-model = glm-5.3
-# base-url = https://api.openai.com/v1
+model = deepseek-flash
+# base-url = https://api.deepseek.com
 # max-steps = 32
 # max-tokens = 8192
 
@@ -581,8 +581,9 @@ cordis-java ${VERSION} (${OS}-${ARCH}) 免安装绿色包
 
 1. 快速启动服务
    export CORDIS_JAVA_APP_ID=<你的 API Key>
-   export CORDIS_JAVA_BASE_URL=https://api.openai.com/v1
-   export CORDIS_JAVA_MODEL=gpt-4o   # 可选
+   # 以下两项可选（默认 https://api.deepseek.com 与 deepseek-flash）：
+   # export CORDIS_JAVA_BASE_URL=https://api.deepseek.com
+   # export CORDIS_JAVA_MODEL=deepseek-flash
 
    ./bin/cordis server --port 8787 --root ~/agent-ws --enable-cdp --allow-host '*'
 

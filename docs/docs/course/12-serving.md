@@ -57,7 +57,7 @@ if (config.cdpBrowser())         { /* CdpBrowserPlugin + CdpTools */ }
 ```json
 {
   "status": "ok",
-  "model": "glm-5.3",
+  "model": "deepseek-flash",
   "root": "/ws",
   "memory": "/ws/memory.db",
   "skills": 3,

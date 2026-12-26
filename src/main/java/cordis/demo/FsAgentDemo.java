@@ -41,7 +41,9 @@ import cordis.util.Maps;
  */
 public final class FsAgentDemo {
 
-    private static final String DEFAULT_MODEL = "glm-5.3";
+    private static final String DEFAULT_BASE_URL = "https://api.deepseek.com";
+
+    private static final String DEFAULT_MODEL = "deepseek-flash";
 
     private static final String SYSTEM_PROMPT =
             "你可以读写工作区里的文件。改文件前先读原文；用 edit_file 时 oldText 必须"
@@ -65,9 +67,9 @@ public final class FsAgentDemo {
         }
 
         String appId = env("CORDIS_JAVA_APP_ID", null);
-        String baseUrl = env("CORDIS_JAVA_BASE_URL", null);
-        if (appId == null || baseUrl == null) {
-            System.out.println("跳过模型部分：缺少 CORDIS_JAVA_APP_ID / CORDIS_JAVA_BASE_URL"
+        String baseUrl = env("CORDIS_JAVA_BASE_URL", DEFAULT_BASE_URL);
+        if (appId == null) {
+            System.out.println("跳过模型部分：缺少 CORDIS_JAVA_APP_ID"
                     + "（离线断言已全部通过）");
             return;
         }

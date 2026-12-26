@@ -53,7 +53,9 @@ import cordis.util.Maps;
  */
 public final class SkillAgentDemo {
 
-    private static final String DEFAULT_MODEL = "glm-5.3";
+    private static final String DEFAULT_BASE_URL = "https://api.deepseek.com";
+
+    private static final String DEFAULT_MODEL = "deepseek-flash";
 
     /** section 2/3 共用的 system 基底：告诉模型清单在哪、该怎么用 */
     private static final String BASE_SYSTEM =
@@ -95,9 +97,9 @@ public final class SkillAgentDemo {
         }
 
         String appId = env("CORDIS_JAVA_APP_ID", null);
-        String baseUrl = env("CORDIS_JAVA_BASE_URL", null);
-        if (appId == null || baseUrl == null) {
-            System.out.println("跳过模型部分：缺少 CORDIS_JAVA_APP_ID / CORDIS_JAVA_BASE_URL"
+        String baseUrl = env("CORDIS_JAVA_BASE_URL", DEFAULT_BASE_URL);
+        if (appId == null) {
+            System.out.println("跳过模型部分：缺少 CORDIS_JAVA_APP_ID"
                     + "（离线断言已全部通过）");
             return;
         }

@@ -680,7 +680,7 @@ debug = false
 | GET | `/approvals` | 待审命令：`{"timeoutMs","pending":[{"id","program","command","cwd","requestedAt","waitedMs","argv"}]}`；未开 `--exec-approve` 时回 400（端点存在但明确告诉你没人会批） |
 | POST | `/approvals` | `{"id":"...","allow":true}`（`allow` 为 false 即拒绝） → `{"ok","id","allow"}`；id 未知或已判过回 404 |
 
-SSE 帧类型：`step`（进入第 n 轮，带当前工具快照）、`stats`（仅 `--debug`，每次模型调用前的历史文本量）、`tool_start`、`tool`（工具结果）、`final`、`error`。`final` 的 `stopReason` 有三个值：`ANSWERED`、`MAX_STEPS`、`CANCELLED`（被 `/stop` 打断，`answer` 为空）。
+SSE 帧类型：`step`（进入第 n 轮，带当前可见工具数）、`delta`（模型流式输出的文本分片，实时推送）、`stats`（仅 `--debug`，每次模型调用前的历史文本量）、`tool_start`、`tool`（工具结果）、`final`、`error`。`final` 的 `stopReason` 有三个值：`ANSWERED`、`MAX_STEPS`、`CANCELLED`（被 `/stop` 打断，`answer` 为空）。
 
 ### 打断
 
@@ -917,7 +917,7 @@ done
 | `FsAgentDemo` | 沙箱/审批/大小上限 + 真实模型「读取 → 修改 → 再读取」（section 3 在缺少 `CORDIS_JAVA_APP_ID` 时自动跳过） |
 | `SkillAgentDemo` | 扫描、清单、窗口续读 + 「清单 → 选择 → 加载正文 → 读资源」（section 3 同样自动跳过） |
 | `ShellDemo` | 命令执行的底线：argv 不经 shell、禁内联代码、只跑工作区脚本、cwd 沙箱、环境变量清洗、超时杀树、输出截断、主循环 fail-fast（32 条；沙箱环境无 `ps` 时跳过孙进程 1 条） |
-| `AgentServerDemo` | `/health` 与对话基础回归（5 条）、HTTP 工具装配与策略（6 条）、流式与三会话并发的事件隔离、浏览器工具装配四态（4 条）、命令执行五态（5 条）、人审七态（7 条），共 27 条断言 |
+| `AgentServerDemo` | `/health` 与对话基础回归（5 条，含流式 `delta`）、`OpenAiLlmClient` SSE 逐片透传（1 条）、HTTP 工具装配与策略（6 条）、流式与三会话并发的事件隔离、浏览器工具装配四态（4 条）、命令执行五态（5 条）、人审七态（7 条），共 28 条断言 |
 | `HttpToolDemo` | 13 条断言，覆盖白名单、`*` 全开、重定向逐跳、截断、二进制、POST 回显、热插拔 |
 | `BrowserToolDemo` | 13 条断言，覆盖本地表单页 open→ref→type→click→读取 JS 执行结果、异步等待、截图、`file://` 与白名单拒绝、多页隔离 |
 | `CdpBrowserToolDemo` | 17 条断言，纯 CDP 引擎同一条链路：open/ref 解析、type+click 读 JS 结果、真实 keydown、异步等待、confirm 弹窗自动确定、链接点击导航、截图、`file://` 与白名单拒绝、多页隔离与关闭、未知 ref 报错 |

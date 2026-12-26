@@ -8,6 +8,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.function.Consumer;
 
 import cordis.core.Context;
 import cordis.core.Service;
@@ -188,6 +189,11 @@ public class AgentService extends Service {
     AgentResult runBlocking(List<LlmMessage> history, String input, AgentCall call,
                             AgentListener listener, boolean stats) throws Exception {
         final AgentListener observer = listener == null ? AgentListener.NONE : listener;
+        // 无观察者时传 null，避免流式路径上无谓的分片回调开销；
+        // 有观察者时用 guard 兜底，观察者写 socket 失败等异常绝不打断模型读取。
+        final Consumer<String> deltaSink = observer == AgentListener.NONE
+                ? null
+                : chunk -> notifyDelta(observer, chunk);
         history.add(LlmMessage.user(input));
         int toolCallCount = 0;
         for (int step = 1; step <= maxSteps; step++) {
@@ -202,7 +208,7 @@ public class AgentService extends Service {
             if (stats) {
                 notifyStats(observer, step, measure(history, systemPrompt));
             }
-            LlmReply reply = llm.chat(history, available, systemPrompt);
+            LlmReply reply = llm.chat(history, available, systemPrompt, deltaSink);
             history.add(LlmMessage.assistant(reply));
             if (!reply.hasToolCalls()) {
                 ctx.events.emit(EVT_REPLY, reply.content);
@@ -236,7 +242,7 @@ public class AgentService extends Service {
             if (stats) {
                 notifyStats(observer, maxSteps + 1, measure(history, systemPrompt));
             }
-            LlmReply forced = llm.chat(history, Collections.<Tool>emptyList(), systemPrompt);
+            LlmReply forced = llm.chat(history, Collections.<Tool>emptyList(), systemPrompt, deltaSink);
             // 不给工具时个别模型仍可能回 tool_calls：忽略调用只取文本，
             // 否则 dangling tool_calls 会把历史弄成非法的配对
             String content = forced.content == null ? "" : forced.content;
@@ -278,6 +284,17 @@ public class AgentService extends Service {
             listener.onToolResult(name, result);
         } catch (Throwable t) {
             AgentListener.guard("onToolResult", t);
+        }
+    }
+
+    private static void notifyDelta(AgentListener listener, String text) {
+        if (text == null || text.isEmpty()) {
+            return;
+        }
+        try {
+            listener.onDelta(text);
+        } catch (Throwable t) {
+            AgentListener.guard("onDelta", t);
         }
     }
 

@@ -298,12 +298,13 @@ public final class AgentCli {
                     new InputStreamReader(connection.getInputStream(), StandardCharsets.UTF_8));
             String line;
             boolean sawFrame = false;
+            StreamPrinter printer = new StreamPrinter(start);
             while ((line = reader.readLine()) != null) {
                 if (!line.startsWith("data: ")) {
                     continue;                              // 空行只是帧分隔
                 }
                 sawFrame = true;
-                printEvent(JSON.readTree(line.substring(6)), start);
+                printer.accept(JSON.readTree(line.substring(6)));
             }
             if (!sawFrame) {
                 System.out.println("[协议不符] server 没有返回 SSE 帧；"
@@ -543,48 +544,93 @@ public final class AgentCli {
         }
     }
 
-    /** SSE 帧：工具调用用 →/← 成对，终答单独一段 */
-    private void printEvent(JsonNode event, long start) {
-        String type = event.path("type").asText();
-        if ("tool_start".equals(type)) {
-            System.out.println("   → " + event.path("name").asText()
-                    + " " + event.path("arguments").asText());
-        } else if ("tool".equals(type)) {
-            System.out.println("   ← " + event.path("name").asText()
-                    + " " + event.path("result").asText());
-        } else if ("stats".equals(type)) {
-            System.out.println("   ⇅ " + event.path("step").asInt()
-                    + " 轮历史 " + event.path("historyChars").asLong() + " 字"
-                    + "（system " + event.path("systemChars").asLong()
-                    + " / user " + event.path("userChars").asLong()
-                    + " / assistant " + event.path("assistantChars").asLong()
-                    + " / tool " + event.path("toolChars").asLong()
-                    + "，" + event.path("messages").asInt() + " 条）");
-        } else if ("final".equals(type)) {
-            String stopReason = event.path("stopReason").asText();
-            System.out.println();
-            if ("CANCELLED".equals(stopReason)) {
-                // 取消发生在轮次边界，没有终答可给
-                System.out.println("⏹ 已停止（停在轮次边界，已跑完的步骤留在历史里）");
-            } else {
-                System.out.println(event.path("answer").asText());
-            }
-            System.out.println();
-            StringBuilder summary = new StringBuilder();
-            summary.append("   ").append(event.path("stopReason").asText())
-                    .append("，").append(event.path("steps").asInt()).append(" 轮，")
-                    .append(event.path("toolCalls").asInt()).append(" 次工具，")
-                    .append((System.currentTimeMillis() - start)).append("ms");
-            if (event.has("finalRequestChars")) {
-                summary.append("；末次请求 ").append(event.path("finalRequestChars").asLong())
-                        .append(" 字，逐轮 ").append(event.path("requestCharsByStep").toString());
-            }
-            System.out.println(summary);
-            System.out.println();
-        } else if ("error".equals(type)) {
-            System.out.println("[错误] " + event.path("message").asText());
-            System.out.println();
+    /**
+     * SSE 帧打印器：每轮对话新建一个实例，跟踪本轮是否已经通过 {@code delta}
+     * 逐片输出过文本——工具调用用 →/← 成对，模型文本逐片流式打印，终答不重复刷屏。
+     */
+    private static final class StreamPrinter {
+
+        private final long start;
+
+        /** 当前这一轮模型调用是否已经往终端吐过 delta 文本 */
+        private boolean streamedInStep;
+
+        StreamPrinter(long start) {
+            this.start = start;
         }
+
+        void accept(JsonNode event) {
+            String type = event.path("type").asText();
+            if ("step".equals(type)) {
+                finishDeltaLine();
+            } else if ("delta".equals(type)) {
+                String text = event.path("text").asText("");
+                if (text.isEmpty()) {
+                    return;
+                }
+                if (!streamedInStep) {
+                    System.out.println();
+                    streamedInStep = true;
+                }
+                System.out.print(text);
+                System.out.flush();
+            } else if ("tool_start".equals(type)) {
+                finishDeltaLine();
+                System.out.println("   → " + event.path("name").asText()
+                        + " " + event.path("arguments").asText());
+            } else if ("tool".equals(type)) {
+                finishDeltaLine();
+                System.out.println("   ← " + event.path("name").asText()
+                        + " " + event.path("result").asText());
+            } else if ("stats".equals(type)) {
+                finishDeltaLine();
+                System.out.println("   ⇅ " + event.path("step").asInt()
+                        + " 轮历史 " + event.path("historyChars").asLong() + " 字"
+                        + "（system " + event.path("systemChars").asLong()
+                        + " / user " + event.path("userChars").asLong()
+                        + " / assistant " + event.path("assistantChars").asLong()
+                        + " / tool " + event.path("toolChars").asLong()
+                        + "，" + event.path("messages").asInt() + " 条）");
+            } else if ("final".equals(type)) {
+                String stopReason = event.path("stopReason").asText();
+                if ("CANCELLED".equals(stopReason)) {
+                    finishDeltaLine();
+                    System.out.println();
+                    // 取消发生在轮次边界，没有终答可给
+                    System.out.println("⏹ 已停止（停在轮次边界，已跑完的步骤留在历史里）");
+                } else if (streamedInStep) {
+                    // 本轮终答已通过 delta 逐片输出，这里只补一个换行收尾
+                    finishDeltaLine();
+                } else {
+                    System.out.println();
+                    System.out.println(event.path("answer").asText());
+                }
+                System.out.println();
+                StringBuilder summary = new StringBuilder();
+                summary.append("   ").append(stopReason)
+                        .append("，").append(event.path("steps").asInt()).append(" 轮，")
+                        .append(event.path("toolCalls").asInt()).append(" 次工具，")
+                        .append((System.currentTimeMillis() - start)).append("ms");
+                if (event.has("finalRequestChars")) {
+                    summary.append("；末次请求 ").append(event.path("finalRequestChars").asLong())
+                            .append(" 字，逐轮 ").append(event.path("requestCharsByStep").toString());
+                }
+                System.out.println(summary);
+                System.out.println();
+            } else if ("error".equals(type)) {
+                finishDeltaLine();
+                System.out.println("[错误] " + event.path("message").asText());
+                System.out.println();
+            }
+        }
+
+        private void finishDeltaLine() {
+            if (streamedInStep) {
+                System.out.println();
+                streamedInStep = false;
+            }
+        }
+
     }
 
     /**

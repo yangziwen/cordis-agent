@@ -97,7 +97,7 @@ import cordis.util.Maps;
  *       {"session","answer","stopReason","steps","toolCalls","elapsedMs","events"}</li>
  *   <li>{@code POST /chat} 加 {@code "stream":true}（或请求头
  *       {@code Accept: text/event-stream}）→ 逐帧
- *       {@code data: {type:step|tool_start|tool|final|error,...}}</li>
+ *       {@code data: {type:step|delta|tool_start|tool|final|error,...}}</li>
  *   <li>{@code POST /reset} {"session":"..."} → 删除该会话的库内历史</li>
  *   <li>{@code POST /stop} {"session":"..."} → 打断该会话正在跑的一轮
  *       （{@code stopping:false} 表示当时没有在跑）；被打断的请求以
@@ -174,7 +174,9 @@ import cordis.util.Maps;
  * <h3>有意保留的边界</h3>
  *
  * <ul>
- *   <li>事件级流式而非 token 级：SSE 推 step/tool，模型答案一轮结束整段吐出；</li>
+ *   <li>文本分片逐帧透传（{@code delta}），但 {@code final} 仍携带权威终答：
+ *       流式期间若遇到截断/拦截会以 {@code error} 帧收尾，终答仍以流结束校验后的
+ *       结果为准；</li>
  *   <li>写入默认拒绝：{@link ApprovalGate} 默认 deny-all，需显式
  *       {@code --allow-write} 或注入自定义关口——文件系统是少数「写错就真的
  *       改了用户数据」的能力，不给静默放行的默认值。</li>
@@ -1246,6 +1248,11 @@ public final class AgentServer implements AutoCloseable {
             }
 
             @Override
+            public void onDelta(String text) {
+                delegate.onDelta(text);
+            }
+
+            @Override
             public void onReply(String content) {
                 delegate.onReply(content);
             }
@@ -1312,6 +1319,13 @@ public final class AgentServer implements AutoCloseable {
                     Map<String, Object> event = event("tool");
                     event.put("name", name);
                     event.put("result", brief(result, EVENT_RESULT_MAX));
+                    sseWrite(out, writeLock, event);
+                }
+
+                @Override
+                public void onDelta(String text) {
+                    Map<String, Object> event = event("delta");
+                    event.put("text", text);
                     sseWrite(out, writeLock, event);
                 }
 

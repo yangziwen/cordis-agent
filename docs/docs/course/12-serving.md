@@ -75,7 +75,7 @@ if (config.cdpBrowser())         { /* CdpBrowserPlugin + CdpTools */ }
 
 为什么 `write`、`http`、`browser`、`exec` 都要出现在健康检查里？因为最危险的状态是"你以为关着，其实开着"。让它在每次探活时都出现在你眼前。
 
-## 12.3 流式：五种帧
+## 12.3 流式：六种帧
 
 ```mermaid
 sequenceDiagram
@@ -85,18 +85,22 @@ sequenceDiagram
 
   C->>S: POST /chat {stream:true}
   S-->>C: data: {"type":"step","index":1,"tools":7}
+  S-->>C: data: {"type":"delta","text":"我先看一下文件…"}
   S-->>C: data: {"type":"tool_start","name":"read_file","arguments":"..."}
   S-->>C: data: {"type":"tool","name":"read_file","result":"..."}
   S-->>C: data: {"type":"step","index":2,"tools":7}
-  S-->>C: data: {"type":"final","answer":"...","stopReason":"ANSWERED"}
+  S-->>C: data: {"type":"delta","text":"这个项目是"}
+  S-->>C: data: {"type":"delta","text":" Cordis 的 Java 实现。"}
+  S-->>C: data: {"type":"final","answer":"这个项目是 Cordis 的 Java 实现。","stopReason":"ANSWERED"}
 ```
 
 | 帧 | 时机 | 客户端用途 |
 |---|---|---|
 | `step` | 进入第 n 轮 | 显示"第 n 轮"，并给出当前可见工具数（`index` + `tools`） |
+| `delta` | 模型流式吐出文本分片 | 实时增量打印/渲染（若随后紧跟 `tool_start`，则将本轮前置文本归入过程区） |
 | `tool_start` | 发出工具调用前 | 显示"正在调用…"及参数摘要（`name` + `arguments`） |
 | `tool` | 工具返回 | 显示结果，或折叠起来 |
-| `final` | 终答 | 结束，带 `stopReason`、`steps`、`toolCalls`、`elapsedMs` |
+| `final` | 终答 | 结束，带权威 `answer`、`stopReason`、`steps`、`toolCalls`、`elapsedMs` |
 | `error` | 异常 | 展示错误 |
 
 服务端开 `--debug` 时多一种 `stats` 帧（每次模型调用前），字段是 `systemChars` / `historyChars`（user + assistant + tool 之和）/ 三个分桶 / `messages`。它是**观测**而非流程，字段随实现变化，所以按"可选帧"处理：客户端不认识就丢掉。网页控制台把它渲染成 `↳ 请求 1,234 字符历史 + system 320：user 18 · assistant 900 · tool 133 · 4 条`，正好能看出跨轮记忆与工具结果的增长。

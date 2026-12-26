@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -155,6 +156,12 @@ public final class OpenAiLlmClient implements LlmClient, Disposable {
     @Override
     public LlmReply chat(List<LlmMessage> history, List<Tool> tools, String systemPrompt)
             throws Exception {
+        return chat(history, tools, systemPrompt, null);
+    }
+
+    @Override
+    public LlmReply chat(List<LlmMessage> history, List<Tool> tools, String systemPrompt,
+                         Consumer<String> onDelta) throws Exception {
         if (disposed.get()) {
             throw new IllegalStateException("llm client has been disposed");
         }
@@ -169,7 +176,7 @@ public final class OpenAiLlmClient implements LlmClient, Disposable {
             if (body == null) {
                 throw new IOException("llm response has no body");
             }
-            return stream ? readStream(body) : readWhole(body);
+            return stream ? readStream(body, onDelta) : readWhole(body);
         }
     }
 
@@ -312,7 +319,7 @@ public final class OpenAiLlmClient implements LlmClient, Disposable {
 
     // ---------- 流式 ----------
 
-    private LlmReply readStream(ResponseBody body) throws IOException {
+    private LlmReply readStream(ResponseBody body, Consumer<String> onDelta) throws IOException {
         ToolCallAggregator aggregator = new ToolCallAggregator();
         StringBuilder content = new StringBuilder();
         SseParser parser = new SseParser();
@@ -324,13 +331,13 @@ public final class OpenAiLlmClient implements LlmClient, Disposable {
             if (event == null) {
                 continue;
             }
-            done = consume(event, aggregator, content);
+            done = consume(event, aggregator, content, onDelta);
         }
         if (!done) {
             // 网关没发 [DONE] 就断流：把最后一条没以空行收尾的事件也吃掉
             SseEvent tail = parser.flush();
             if (tail != null) {
-                consume(tail, aggregator, content);
+                consume(tail, aggregator, content, onDelta);
             }
         }
         List<ToolCall> calls;
@@ -350,7 +357,8 @@ public final class OpenAiLlmClient implements LlmClient, Disposable {
      *
      * @return true 表示收到 {@code [DONE]}，读循环可以停了
      */
-    private boolean consume(SseEvent event, ToolCallAggregator aggregator, StringBuilder content)
+    private boolean consume(SseEvent event, ToolCallAggregator aggregator,
+                            StringBuilder content, Consumer<String> onDelta)
             throws IOException {
         String data = event.data;
         if (data.trim().isEmpty()) {
@@ -377,6 +385,9 @@ public final class OpenAiLlmClient implements LlmClient, Disposable {
         String fragment = text(delta.get("content"));
         if (fragment != null && !fragment.isEmpty()) {
             content.append(fragment);
+            if (onDelta != null) {
+                onDelta.accept(fragment);
+            }
         }
         JsonNode calls = delta.get("tool_calls");
         if (calls != null && calls.isArray()) {

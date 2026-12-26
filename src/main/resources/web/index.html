@@ -115,6 +115,10 @@
   .steps { font-size: 12px; color: var(--dim); }
   .steps:not(:empty) { margin-bottom: 8px; }
   .steps .stat { padding-left: 12px; margin: 2px 0 6px; font-size: 11px; opacity: .8; }
+  .steps .thought {
+    margin: 4px 0 6px; padding: 4px 8px; border-left: 2px solid var(--line);
+    color: var(--fg); opacity: .85; white-space: pre-wrap; word-break: break-word;
+  }
   details.tool { margin: 4px 0; padding: 4px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--tool); }
   details.tool summary { cursor: pointer; }
   details.tool pre { margin: 6px 0 2px; font-size: 12px; white-space: pre-wrap; word-break: break-all; }
@@ -469,6 +473,11 @@
     logBox.scrollTop = logBox.scrollHeight;
   }
 
+  // 流式吐字时只在用户原本停在底部附近才跟随滚动，不抢走手动向上翻看的视角
+  function isNearBottom() {
+    return logBox.scrollHeight - logBox.scrollTop - logBox.clientHeight < 80;
+  }
+
   // ---------- markdown ----------
 
   function esc(s) {
@@ -573,10 +582,50 @@
     turn.answer = answer;
     turn.pending = [];
     turn.peak = 0;
+    turn.streamBuf = '';
+    turn.renderTimer = null;
     return turn;
   }
 
+  function cancelStreamTimer(turn) {
+    if (turn.renderTimer) {
+      clearTimeout(turn.renderTimer);
+      turn.renderTimer = null;
+    }
+  }
+
+  function renderStream(turn) {
+    turn.renderTimer = null;
+    if (!turn.streamBuf) return;
+    var stick = isNearBottom();
+    turn.answer.innerHTML = md(turn.streamBuf);
+    if (stick) scrollDown();
+  }
+
+  function appendDelta(turn, text) {
+    if (!text) return;
+    turn.streamBuf += text;
+    if (!turn.renderTimer) {
+      turn.renderTimer = setTimeout(function () { renderStream(turn); }, 50);
+    }
+  }
+
+  // 模型先说一段过渡话再调工具时，把刚流进 .answer 的文字挪进过程区，给下一轮终答腾出位置
+  function archiveThought(turn) {
+    cancelStreamTimer(turn);
+    if (!turn.streamBuf) return;
+    var text = turn.streamBuf.trim();
+    turn.streamBuf = '';
+    turn.answer.innerHTML = '';
+    if (text) {
+      var stick = isNearBottom();
+      turn.steps.appendChild(el('div', 'thought', text));
+      if (stick) scrollDown();
+    }
+  }
+
   function startTool(turn, ev) {
+    archiveThought(turn);
     var box = el('details', 'tool');
     var pre = el('pre', null, '参数：' + (ev.arguments || ''));
     box.appendChild(el('summary', null, '⚙ ' + ev.name));
@@ -654,6 +703,8 @@
   }
 
   function finishTurn(turn, ev) {
+    cancelStreamTimer(turn);
+    turn.streamBuf = '';
     turn.answer.classList.remove('cursor');
     if (ev.stopReason === 'CANCELLED') {
       // 取消发生在轮次边界，没有终答可给；说清“停在哪”比留一片空白强
@@ -670,6 +721,8 @@
   }
 
   function failTurn(turn, message) {
+    cancelStreamTimer(turn);
+    turn.streamBuf = '';
     turn.answer.classList.remove('cursor');
     turn.bubble.classList.add('err');
     turn.bubble.textContent = '出错了：' + message;
@@ -697,8 +750,11 @@
 
   function handleEvent(turn, ev) {
     if (ev.type === 'step') {
+      archiveThought(turn);
       turn.steps.appendChild(el('div', null, '第 ' + ev.index + ' 轮 · ' + ev.tools + ' 个工具'));
       scrollDown();
+    } else if (ev.type === 'delta') {
+      appendDelta(turn, ev.text);
     } else if (ev.type === 'stats') {
       addStats(turn, ev);
     } else if (ev.type === 'tool_start') {

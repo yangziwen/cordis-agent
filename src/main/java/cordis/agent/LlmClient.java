@@ -1,9 +1,10 @@
 package cordis.agent;
 
 import java.util.List;
+import java.util.function.Consumer;
 
 /**
- * 模型客户端抽象：一次非流式的对话推进。
+ * 模型客户端抽象：推进一轮对话。
  *
  * <p>实现契约：
  *
@@ -16,16 +17,17 @@ import java.util.List;
  *       的事；</li>
  *   <li><b>流式</b>：接真实模型时，SSE 的增量 {@code tool_calls} 片段先经
  *       {@link ToolCallAggregator} 归并成完整 {@link ToolCall}，再从本接口
- *       返回——把"流式怎么拼"隔离在实现内部，loop 对流式与否无感知。</li>
+ *       返回；文本分片则可通过可选的 {@code onDelta} 回调边收边推，不改变
+ *       返回值仍是完整 {@link LlmReply} 的契约。</li>
  * </ul>
  */
 public interface LlmClient {
 
     /**
-     * @param history     截至当前的全部消息（实现方不得修改；system 不在其中——
+     * @param history      截至当前的全部消息（实现方不得修改；system 不在其中——
      *                     system 是“每轮重新求值的配置”，不是会话记忆，
      *                     混进 history 会被持久化层当作对话存起来）
-     * @param tools       本轮可见的工具（快照，顺序稳定）
+     * @param tools        本轮可见的工具（快照，顺序稳定）
      * @param systemPrompt 可为 null：随本轮请求下发的 system 指令。由
      *                     {@link AgentService} 在每轮求值（通常是固定基底
      *                     + 动态段，例如 skill 清单），实现方把它作为消息
@@ -35,5 +37,19 @@ public interface LlmClient {
      */
     LlmReply chat(List<LlmMessage> history, List<Tool> tools, String systemPrompt)
             throws Exception;
+
+    /**
+     * 带文本分片回调的重载：支持流式的实现应在收到每个非空文本分片时同步调用
+     * {@code onDelta}，同时仍返回完整的 {@link LlmReply}（用于写入历史、判断
+     * 工具调用以及在流结束后做完整性校验）。
+     *
+     * <p>不支持流式的实现无需覆写：默认直接委托给三参 {@link #chat}，不伪造分片。
+     *
+     * @param onDelta 可为 null；非空时在当前 worker 线程上按到达顺序接收文本分片
+     */
+    default LlmReply chat(List<LlmMessage> history, List<Tool> tools, String systemPrompt,
+                          Consumer<String> onDelta) throws Exception {
+        return chat(history, tools, systemPrompt);
+    }
 
 }

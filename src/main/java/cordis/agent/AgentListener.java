@@ -59,7 +59,16 @@ public interface AgentListener {
     default void onToolResult(String name, String result) {
     }
 
-    /** 模型给出终答（本次 run 即将以 ANSWERED 结束） */
+    /**
+     * 模型流式输出的文本分片（增量，不保证按字符或按行切分）。
+     *
+     * <p>仅当底层 {@link LlmClient} 以流式返回且产生文本时触发；若本轮随后
+     * 伴随工具调用，此前收到的分片属于调工具前的过渡文本而非终答。
+     */
+    default void onDelta(String text) {
+    }
+
+    /** 模型给出终答（本次 run 即将以 ANSWERED 或 MAX_STEPS 强制收尾结束） */
     default void onReply(String content) {
     }
 

@@ -4,6 +4,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
+import java.net.InetSocketAddress;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -13,17 +14,20 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 import java.util.stream.Stream;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.sun.net.httpserver.HttpServer;
 
 import cordis.agent.LlmClient;
 import cordis.agent.LlmMessage;
 import cordis.agent.LlmReply;
 import cordis.agent.Tool;
 import cordis.agent.ToolService;
+import cordis.agent.llm.OpenAiLlmClient;
 import cordis.app.AgentServer;
 import cordis.http.HttpAccessPolicy;
 
@@ -76,6 +80,7 @@ public final class AgentServerDemo {
         int failures;
         try {
             failures = runSelftest(server.port());
+            failures += runStreamingSelftest(root);
             failures += runHttpSelftest(root);
             failures += runBrowserSelftest(root);
             failures += runExecSelftest(root);
@@ -140,19 +145,40 @@ public final class AgentServerDemo {
             failures++;
         }
 
-        // ---- 流式：SSE 帧逐条到位，最后的 final 带答案 ----
+        // ---- 流式：SSE 帧逐条到位（含逐片 delta），最后的 final 带完整答案 ----
         String sse = callRaw(base + "/chat", "POST",
                 "{\"session\":\"selftest-sse\",\"message\":\"看一下工作区有哪些文件\","
                         + "\"stream\":true}");
+        StringBuilder deltaJoined = new StringBuilder();
+        String finalAnswer = null;
+        int deltaFrames = 0;
+        for (String block : sse.split("\\n\\n")) {
+            for (String line : block.split("\\n")) {
+                if (!line.startsWith("data: ")) {
+                    continue;
+                }
+                JsonNode ev = JSON.readTree(line.substring(6));
+                if ("delta".equals(ev.path("type").asText())) {
+                    deltaFrames++;
+                    deltaJoined.append(ev.path("text").asText(""));
+                } else if ("final".equals(ev.path("type").asText())) {
+                    finalAnswer = ev.path("answer").asText("");
+                }
+            }
+        }
         boolean sseOk = sse.contains("\"type\":\"step\"")
                 && sse.contains("\"type\":\"tool_start\"")
                 && sse.contains("\"type\":\"tool\"")
                 && sse.contains("\"name\":\"list_dir\"")
+                && deltaFrames >= 2
+                && finalAnswer != null
+                && finalAnswer.equals(deltaJoined.toString())
                 && sse.contains("\"type\":\"final\"")
                 && sse.contains("\"stopReason\":\"ANSWERED\"")
                 && sse.trim().startsWith("data: ");
         System.out.println("   " + (sseOk ? "[PASS]" : "[FAIL]")
-                + " /chat stream=true → " + sse.split("\\n\\n").length + " frames");
+                + " /chat stream=true → " + sse.split("\\n\\n").length + " frames, "
+                + deltaFrames + " deltas");
         if (!sseOk) {
             System.out.println("     raw: " + brief(sse, 400));
             failures++;
@@ -197,6 +223,97 @@ public final class AgentServerDemo {
         if (!concurrentOk) {
             System.out.println("     error: " + errors[0] + " " + errors[1] + " " + errors[2]);
             failures++;
+        }
+        return failures;
+    }
+
+    /**
+     * 端到端验证 {@link OpenAiLlmClient} 的真实 SSE 分片透传：本地起一个 mock OpenAI
+     * 网关，第 1 轮先吐过渡文本再发 {@code list_dir} 工具调用，第 2 轮逐片吐出终答。
+     * 验证 {@code OpenAiLlmClient → AgentService → AgentServer} 整条链路按序产出
+     * {@code delta} 帧且最终 {@code final.answer} 完整一致。
+     */
+    private static int runStreamingSelftest(Path root) throws Exception {
+        int failures = 0;
+        HttpServer mockGateway = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        mockGateway.createContext("/v1/chat/completions", exchange -> {
+            ByteArrayOutputStream reqBuf = new ByteArrayOutputStream();
+            try (InputStream in = exchange.getRequestBody()) {
+                byte[] buf = new byte[4096];
+                int n;
+                while ((n = in.read(buf)) > 0) {
+                    reqBuf.write(buf, 0, n);
+                }
+            }
+            String reqBody = new String(reqBuf.toByteArray(), StandardCharsets.UTF_8);
+            boolean hasToolResult = reqBody.contains("\"role\":\"tool\"");
+            String payload;
+            if (!hasToolResult) {
+                payload = "data: {\"choices\":[{\"delta\":{\"content\":\"我先看看\"},\"finish_reason\":null}]}\n\n"
+                        + "data: {\"choices\":[{\"delta\":{\"content\":\"目录。\"},\"finish_reason\":null}]}\n\n"
+                        + "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_1\","
+                        + "\"function\":{\"name\":\"list_dir\",\"arguments\":\"{\\\"path\\\":\\\"\"}}]},\"finish_reason\":null}]}\n\n"
+                        + "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,"
+                        + "\"function\":{\"arguments\":\".\\\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\n"
+                        + "data: [DONE]\n\n";
+            } else {
+                payload = "data: {\"choices\":[{\"delta\":{\"content\":\"工作区\"},\"finish_reason\":null}]}\n\n"
+                        + "data: {\"choices\":[{\"delta\":{\"content\":\"已检查\"},\"finish_reason\":null}]}\n\n"
+                        + "data: {\"choices\":[{\"delta\":{\"content\":\"完毕。\"},\"finish_reason\":\"stop\"}]}\n\n"
+                        + "data: [DONE]\n\n";
+            }
+            byte[] bytes = payload.getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "text/event-stream; charset=utf-8");
+            exchange.sendResponseHeaders(200, bytes.length);
+            try (OutputStream out = exchange.getResponseBody()) {
+                out.write(bytes);
+            }
+        });
+        mockGateway.start();
+        OpenAiLlmClient client = new OpenAiLlmClient(
+                "http://127.0.0.1:" + mockGateway.getAddress().getPort() + "/v1",
+                "test-key", "mock-stream", true, 0);
+        AgentServer server = new AgentServer(new AgentServer.Config()
+                .port(0)
+                .root(root.resolve("stream-e2e"))
+                .llm(client)).start();
+        try {
+            String base = "http://127.0.0.1:" + server.port();
+            String sse = callRaw(base + "/chat", "POST",
+                    "{\"session\":\"stream-e2e\",\"message\":\"看一下目录\",\"stream\":true}");
+            List<String> deltas = new ArrayList<String>();
+            String answer = "";
+            boolean sawToolStartAfterFirstDeltas = false;
+            for (String block : sse.split("\\n\\n")) {
+                for (String line : block.split("\\n")) {
+                    if (!line.startsWith("data: ")) {
+                        continue;
+                    }
+                    JsonNode ev = JSON.readTree(line.substring(6));
+                    String type = ev.path("type").asText();
+                    if ("delta".equals(type)) {
+                        deltas.add(ev.path("text").asText(""));
+                    } else if ("tool_start".equals(type) && deltas.size() == 2) {
+                        sawToolStartAfterFirstDeltas = true;
+                    } else if ("final".equals(type)) {
+                        answer = ev.path("answer").asText("");
+                    }
+                }
+            }
+            boolean ok = deltas.equals(java.util.Arrays.asList("我先看看", "目录。", "工作区", "已检查", "完毕。"))
+                    && sawToolStartAfterFirstDeltas
+                    && "工作区已检查完毕。".equals(answer);
+            System.out.println("   " + (ok ? "[PASS]" : "[FAIL]")
+                    + " OpenAiLlmClient SSE 逐片透传 → deltas=" + deltas
+                    + ", answer=" + answer);
+            if (!ok) {
+                System.out.println("     raw: " + brief(sse, 500));
+                failures++;
+            }
+        } finally {
+            server.close();
+            client.dispose();
+            mockGateway.stop(0);
         }
         return failures;
     }
@@ -737,9 +854,17 @@ public final class AgentServerDemo {
 
         @Override
         public LlmReply chat(List<LlmMessage> history, List<Tool> tools, String systemPrompt) {
+            return chat(history, tools, systemPrompt, null);
+        }
+
+        @Override
+        public LlmReply chat(List<LlmMessage> history, List<Tool> tools, String systemPrompt,
+                             Consumer<String> onDelta) {
             LlmMessage last = history.get(history.size() - 1);
             if ("tool".equals(last.role)) {
-                return LlmReply.answer("（离线模式）工具已返回：" + brief(last.content, 120));
+                String answer = "（离线模式）工具已返回：" + brief(last.content, 120);
+                emitChunks(answer, onDelta);
+                return LlmReply.answer(answer);
             }
             String message = last.content == null ? "" : last.content;
             if (message.contains("技能") && hasTool(tools, "use_skill")) {
@@ -753,9 +878,22 @@ public final class AgentServerDemo {
             if (message.contains("sleep") && hasTool(tools, "sleep")) {
                 return LlmReply.toolCall("call_sleep", "sleep", "{\"ms\":400}");
             }
-            return LlmReply.answer("（离线模式）我收到了：" + message
+            String answer = "（离线模式）我收到了：" + message
                     + "。设置 " + AgentServer.ENV_APP_ID + " / " + AgentServer.ENV_BASE_URL
-                    + " 后可接入真实模型。");
+                    + " 后可接入真实模型。";
+            emitChunks(answer, onDelta);
+            return LlmReply.answer(answer);
+        }
+
+        /** 按小块切分吐给 onDelta，便于在离线回归里覆盖流式分片路径 */
+        private static void emitChunks(String text, Consumer<String> onDelta) {
+            if (onDelta == null || text == null || text.isEmpty()) {
+                return;
+            }
+            int step = 8;
+            for (int i = 0; i < text.length(); i += step) {
+                onDelta.accept(text.substring(i, Math.min(text.length(), i + step)));
+            }
         }
 
         private static boolean hasTool(List<Tool> tools, String name) {

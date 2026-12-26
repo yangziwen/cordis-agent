@@ -169,7 +169,6 @@ docker run --rm -p 8787:8787 --network cordis \
 `--remote-debugging-address=0.0.0.0 --remote-debugging-port=9222 --no-sandbox --disable-dev-shm-usage`），
 Agent 侧加 `--cdp-remote http://browser:9222`（`cdp-remote` 镜像默认已带，可用 `CORDIS_JAVA_CDP_REMOTE` 覆盖）；
 关服务只断连接，不杀对端浏览器。CDP 端口等于浏览器完全控制权，只应放在内部网络 / localhost。
-<img width="2728" height="1796" alt="image" src="https://github.com/user-attachments/assets/9a6cb5f9-9571-4a9c-a559-6f48878aab65" />
 
 ### 4. 免安装绿色包（内置最小 Java 运行时，目标机无需装 Java）
 

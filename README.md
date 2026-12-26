@@ -72,13 +72,13 @@ mvn package -DskipTests
 
 > Playwright 引入 **218MB** 的 `driver-bundle` jar（229 MB 十进制），首次依赖解析耗时明显增加；该依赖仅服务于 `cordis.browser.playwright`，内核不参与。
 
-> fat jar 有意排除了 driver-bundle：包里只有 Playwright 的 JS 驱动、没有 node，直接 `--enable-browser` 会报 `Failed to create driver`。补 node 只需跑一次脚本，见「快速开始」。`--enable-cdp`（纯 CDP 引擎）不需要 node 也不需要 Playwright 驱动，有本机 Chrome 即可。
+> fat jar 有意排除了 driver-bundle：包里只有 Playwright 的 JS 驱动、没有 node，直接 `--enable-browser` 会报 `Failed to create driver`。补 node 只需跑一次脚本，见「快速开始」。`--enable-cdp`（纯 CDP 引擎）不需要 node 也不需要 Playwright 驱动，有本机 Chrome 即可（无 node 环境直接用 `java -jar target/cordis-java.jar ...` 启动）。
 
 ---
 
 ## 快速开始
 
-两步：起服务，起客户端。两者都走 `run-agent.sh` —— 它挑好 node 再把参数原样转给 jar，不用手写 classpath。仓库里直接用 `./scripts/` 那份，它自己会找到 `target/cordis-java.jar`。
+两步：起服务，起客户端。装有 node（>= 18）的环境直接走 `run-agent.sh` —— 它会自动挑好 node、读取 `cordis.config` 再把参数转给 jar，不用手写 classpath；仓库里直接用 `./scripts/` 那份，它自己会找到 `target/cordis-java.jar`。如果不启用 Playwright 浏览器且本机未装 node（例如只跑 `--enable-cdp` 或纯命令行客户端），直接用 `java -jar target/cordis-java.jar server/cli ...` 启动（`run-agent.sh` 会强制检查可用 node 或 `driver-bundle`）。
 
 ### 1. 启动 agent 服务
 
@@ -139,17 +139,21 @@ docker build -t cordis-java:cdp-bundled .
 # 不内置 Chrome（连外部 CDP）
 docker build --target cdp-remote -t cordis-java:cdp-remote .
 
-# 默认参数已内置：server --port 8787 --root /data --bind 0.0.0.0 --enable-cdp（未给 --allow-host → 导航全拒）
+# 无额外参数时，Dockerfile 默认内置开发/演示参数：
+#   server --port 8787 --root /data --bind 0.0.0.0 --enable-cdp
+#          --allow-host '*' --enable-http --model deepseek-flash
+#          --exec-approve --allow-exec python3 --allow-write
+# 注意：该默认参数放行了全域名/HTTP/写入/python3（需人审）并指定了 --model deepseek-flash
 docker run --rm -p 8787:8787 \
   -e CORDIS_JAVA_APP_ID=<api-key> -e CORDIS_JAVA_BASE_URL=https://api.openai.com/v1 \
   -v "$PWD/agent-ws:/data" cordis-java:cdp-bundled
 
-# 要放行主机/出网就完整追加参数（覆盖默认 CMD）
+# 生产或收紧权限/更换模型时，在镜像名后完整追加参数（会覆盖默认参数分支）
 docker run --rm -p 8787:8787 -e CORDIS_JAVA_APP_ID=... -e CORDIS_JAVA_BASE_URL=... \
   -v "$PWD/agent-ws:/data" cordis-java:cdp-bundled \
     server --port 8787 --root /data --bind 0.0.0.0 --enable-cdp --allow-host '*.example.com' --enable-http
 
-# 外置浏览器版：默认参数会自动加 --cdp-remote ${CORDIS_JAVA_CDP_REMOTE:-http://browser:9222}
+# 外置浏览器版：无额外参数时在上面基础上自动追加 --cdp-remote ${CORDIS_JAVA_CDP_REMOTE:-http://browser:9222}
 docker run --rm -p 8787:8787 --network cordis \
   -e CORDIS_JAVA_APP_ID=... -e CORDIS_JAVA_BASE_URL=... \
   -e CORDIS_JAVA_CDP_REMOTE=http://browser:9222 \
@@ -174,10 +178,10 @@ Agent 侧加 `--cdp-remote http://browser:9222`（`cdp-remote` 镜像默认已�
 
 ```mermaid
 graph TD
-  App["cordis.app<br/>AgentServer · AgentCli · WorkspaceInitializer"]
-  Adapter["cordis.agent.*（适配层）<br/>fs / http / browser / cdp / skill 工具 · llm wire"]
-  Agent["cordis.agent（编排层）<br/>loop · ToolService · Memory · Conversation"]
-  Cap["cordis.sqlite · http · fs · skill · browser · cdp（能力层）<br/>只提供能力，不认识 agent，不返回给模型看的 JSON"]
+  App["cordis.app<br/>Launcher · AgentServer · AgentCli · WorkspaceInitializer"]
+  Adapter["cordis.agent.*（适配层与套装）<br/>fs / http / browser / cdp / skill / shell 工具 · kit · llm wire"]
+  Agent["cordis.agent（编排层）<br/>loop · ToolService · MemoryService · SessionService"]
+  Cap["cordis.sqlite · http · fs · skill · shell · browser.playwright · browser.cdp（能力层）<br/>只提供能力，不认识 agent，不返回给模型看的 JSON"]
   Core["cordis.core（内核）<br/>Context · Fiber · Registry · Scheduler · Promise · Events"]
 
   App --> Adapter
@@ -192,7 +196,7 @@ graph TD
 层次边界：
 
 - **能力层不感知 agent**：`FileSystemService` 返回 `FileEntry` / `FileSlice`，不是 JSON；`BrowserService` 返回 `PageSnapshot`，不是 tool result。面向模型的 schema、参数解析、结果塑形全部位于适配层。
-- **wire 协议不进入框架**：Jackson 仅出现在 `cordis.agent.llm`（OpenAI 兼容协议）与适配层的 `JsonCodec`，内核与 `cordis.agent` 不依赖 JSON 库。
+- **wire 协议不进入内核与编排层**：`cordis.core` 与顶层 `cordis.agent` 不依赖 JSON 库；Jackson 用于 OpenAI wire 层（`cordis.agent.llm`）、各工具适配层、`cordis.app` HTTP/CLI 编解码，以及内部需解析 JSON 协议/元数据的 `cordis.browser.cdp` 与 `SkillMeta`。
 - **能力层可独立使用**：无需 agent 即可直接调用 `ctx.get("filesystem").readSync(...)`、`ctx.get("browser").openSync(...)`，以及第二套引擎 `ctx.get("cdp.browser").openSync(...)`。
 
 ### 包结构
@@ -200,6 +204,7 @@ graph TD
 | 包 | 角色 | 主要类 |
 |---|---|---|
 | `cordis.core` | 内核 | `Context` `Fiber` `Registry` `Scheduler` `Promise` `Deferred` `EventsService` `Service` `Component` |
+| `cordis.util` | 工具 | `Maps` `Sets`（Java 8 集合构造辅助） |
 | `cordis.sqlite` | 能力 | `SqliteService` `SqlitePlugin` |
 | `cordis.http` | 能力 | `HttpService` `HttpPlugin` `SseParser` `SseCall` `HttpAccessPolicy` |
 | `cordis.fs` | 能力 | `FileSystemService` `FileSystemPlugin` `PathScope` `ApprovalGate` |
@@ -207,14 +212,15 @@ graph TD
 | `cordis.browser` | 能力 | `PageSnapshot`（两套引擎共享的快照结果类型） |
 | `cordis.browser.playwright` | 能力 | `BrowserService` `BrowserPlugin`（Playwright 引擎，默认） |
 | `cordis.browser.cdp` | 能力 | `CdpBrowserService` `CdpBrowserPlugin` `CdpConnection`（纯 CDP 引擎，不依赖 Playwright / node） |
-| `cordis.shell` | 能力 | `ShellService` `ShellPlugin` `ExecRequest` `ExecResult` `CommandPolicy` |
-| `cordis.agent` | 编排 | `AgentService` `ToolService` `SessionService` `MemoryService` + 插件与套装（`kit`） |
+| `cordis.shell` | 能力 | `ShellService` `ShellPlugin` `ExecRequest` `ExecResult` `CommandPolicy` `ApprovalBoard` |
+| `cordis.agent` | 编排 | `AgentService` `ToolService` `SessionService` `MemoryService` + 插件 |
+| `cordis.agent.kit` | 套装 | `AgentKitPlugin` `HttpKitPlugin` `ShellKitPlugin` `Kits` |
 | `cordis.agent.llm` | wire | `OpenAiLlmClient` |
 | `cordis.agent.fs / http / skill / shell` | 适配 | 各工具类 + `*Tools` 组件 |
 | `cordis.agent.browser` | 适配 | `Json` `SnapshotJson`（两套浏览器工具共享的结果编码） |
 | `cordis.agent.browser.playwright` | 适配 | `BrowserTools` + `browser_*` 工具（Playwright 引擎） |
 | `cordis.agent.browser.cdp` | 适配 | `CdpTools` + `cdp_*` 工具（纯 CDP 引擎） |
-| `cordis.app` | 应用 | `AgentServer` `AgentCli` `WorkspaceInitializer` |
+| `cordis.app` | 应用 | `Launcher` `AgentServer` `AgentCli` `WorkspaceInitializer` |
 | `cordis.demo` | 验证 | 16 个可执行 demo，见 [验证与回归](#验证与回归) |
 
 ---
@@ -243,9 +249,9 @@ stateDiagram-v2
   LOADING --> ACTIVE: apply/applyAsync 结算
   LOADING --> FAILED: 抛异常
   ACTIVE --> UNLOADING: 依赖消失 / dispose
-  UNLOADING --> DISPOSED: effect 逆序回收完成
-  UNLOADING --> PENDING: 依赖恢复（reload）
-  FAILED --> DISPOSED
+  FAILED --> UNLOADING: 依赖消失 / dispose
+  UNLOADING --> DISPOSED: dispose 时 effect 逆序回收完成
+  UNLOADING --> PENDING: 依赖消失卸载完成（等待恢复）
 ```
 
 - **依赖驱动**：组件 `inject()` 声明的服务全部就绪后才进入 `apply`；任一服务消失则回到 `PENDING`。装配顺序无关，且依赖声明只有组件一处。
@@ -292,7 +298,7 @@ ctx.events.waterfall("system/prompt", base, ...);// 监听器可改写值
 ctx.events.parallel("cleanup", ...);             // 收集所有异常
 ```
 
-五种模式：`emit`（同步广播）、`serial`（依次等待）、`bail`（首个非 undefined 即停）、`waterfall`（管道改写）、`parallel`（并发收集异常）。监听器返回 `Promise` 时自动进入异步链路。
+五种模式：`emit`（投递到主循环广播，不等返回值）、`serial`（依次等待每个监听器，首个非 `null` 返回值即截停）、`bail`（`serial` 的语义别名，行为等价）、`waterfall`（管道改写）、`parallel`（并发收集异常）。监听器返回 `Promise` 时自动进入异步链路。
 
 ### Service / Component
 
@@ -321,7 +327,7 @@ public class MyPlugin implements Component {
 ### SQLite：两段式异步初始化范例
 
 ```java
-root.registry.use(SqlitePlugin.INSTANCE, Maps.of("url", "jdbc:sqlite:/tmp/app.db"));
+root.registry.use(SqlitePlugin.INSTANCE, Maps.of("url", "jdbc:sqlite:/tmp/app.db")).await().join();
 SqliteService db = root.get("sqlite");
 
 db.execute("INSERT INTO t(a) VALUES(?)", 42);       // 阻塞方法，须在 worker 上调用
@@ -461,7 +467,7 @@ AgentServer 会在 system prompt 里追加一句「默认一律用 `browser_*`�
 
 ```java
 ShellService shell = root.get("shell");
-ExecResult r = shell.runSync(ExecRequest.of("python3", "tools/check.py").cwd("tools"));
+ExecResult r = shell.runSync(ExecRequest.of("python3", "check.py").cwd("tools"));
 // r.exitCode / r.stdout / r.stderr / r.timedOut / r.truncated / r.elapsedMs
 ```
 
@@ -469,8 +475,8 @@ ExecResult r = shell.runSync(ExecRequest.of("python3", "tools/check.py").cwd("to
 
 | 决策 | 依据 |
 |---|---|
-| 只跑脚本文件（`scriptsOnly` 默认开），`-c/--eval/--exec` 一律拒 | 脚本是可读、可 diff、可重跑、可回滚的工件；把代码塞进命令行的调用，人审时看不见 |
-| cwd 与脚本都必须落在工作区内 | 词法 + `toRealPath` 两步校验，与 `PathScope` 同一套；`/tmp → /private/tmp` 这类系统软链不会被误判成逃逸 |
+| 只跑脚本文件（`scriptsOnly` 默认开），`-c/-e/--eval/--exec/--command` 一律拒 | 脚本是可读、可 diff、可重跑、可回滚的工件；把代码塞进命令行的调用，人审时看不见 |
+| cwd 与脚本都必须落在工作区内 | `cwd` 做词法 + `toRealPath` 两步校验（与 `PathScope` 同套逻辑，`/tmp → /private/tmp` 这类系统软链不会被误判成逃逸）；`scriptsOnly` 对脚本参数做相对 `cwd` 归一化后的工作区词法校验并确认是已存在的普通文件 |
 | 清空环境变量后只回填白名单 | 默认继承会把 `CORDIS_JAVA_APP_ID` 与网关地址交给模型，一句 `env` 就能读走 |
 | 超时按 ppid 递归杀整棵树，先叶子后根 | 只杀直接子进程时，`sh` 拉起的 `python3` 会活下来继续写文件；先杀父则孙进程被 init 接管，ppid 一变再也找不到 |
 | 两路输出各自封顶、并发读 | 只读一路会让子进程卡死在 write 上；不封顶则一次 `cat` 打爆上下文预算 |
@@ -494,7 +500,7 @@ user input
 
 - 整个 loop 运行在**扩展池的单个 worker** 上：模型调用与工具执行均在该 worker 同步进行，主循环全程不参与。
 - 工具并发使用 `AgentService` **自带的**小线程池，而非 `scheduler.offload`：loop 已占用一个 worker，若再从该 worker offload 并等待结果，扩展池在等待子任务时可能自锁。
-- 事件：`agent/step`、`agent/reply`、`agent/tool`，监听器可获取本次 run 的 `AgentListener`。
+- 通知通道：全局 `ctx.events` 广播 `agent/step`、`agent/reply`、`agent/tool`；另提供按次隔离的会话级 `AgentListener` 回调（通过 `agent.run(history, input, listener)` 传入，额外包含 `onToolStart` 与 `onStats`）。
 - 取消粒度为轮：调用 `AgentCall.dispose()` 后不再开始下一轮，已产生的消息仍会落库。
 
 ### ToolService 与工具热插拔
@@ -512,8 +518,10 @@ reg.dispose();                              // 下线；下一轮快照中不再
 ```sql
 sessions(id TEXT PK, created_at INTEGER, updated_at INTEGER)
 messages(id INTEGER PK AUTOINCREMENT, session_id TEXT, seq INTEGER,
-         role TEXT, content TEXT, tool_calls TEXT, tool_call_id TEXT, created_at INTEGER,
+         role TEXT, content TEXT, tool_calls TEXT, tool_call_id TEXT,
+         qa INTEGER NOT NULL DEFAULT 0, created_at INTEGER,
          UNIQUE(session_id, seq))
+-- 另建索引：idx_messages_session ON messages(session_id, seq)
 ```
 
 - `seq` 由单条 `INSERT ... SELECT COALESCE(MAX(seq),0)+1` 在数据库侧原子分配，并发追加不会重号。
@@ -545,7 +553,7 @@ SSE 的 `delta.tool_calls` 分片先经 `ToolCallAggregator` 归并为完整 `To
 | `browser_open` `browser_snapshot` `browser_click` `browser_type` `browser_press` `browser_wait` `browser_screenshot` `browser_close` | `agent.browser` | `browser` | 打开页面、取快照、按 `ref` 点击/输入/按键、等待、截图、关页（Playwright 引擎，默认） |
 | `cdp_open` `cdp_snapshot` `cdp_click` `cdp_type` `cdp_press` `cdp_wait` `cdp_screenshot` `cdp_close` | `agent.cdp` | `cdp.browser` | 同上 8 个动作，走纯 CDP 引擎（`--enable-cdp`；两套同开时默认仍用 `browser_*`） |
 | `run_script` | `agent.shell` | `shell` | 在工作区内执行已落盘的脚本（argv 逐个传递、不经过 shell；`-c` 类内联代码直接拒；超时清理整棵进程树；输出截断） |
-| `use_skill` | `agent.skill` | `skills` | 按名字加载技能正文（清单由 `SystemProvider` 拼进 system） |
+| `use_skill` | `agent.skills` | `skills` | 按名字加载技能正文（清单由 `SystemProvider` 拼进 system） |
 
 装配模式统一：
 
@@ -554,10 +562,11 @@ root.registry.use(FileSystemTools.INSTANCE, Maps.of());
 root.registry.use(HttpTools.INSTANCE, Maps.of("policy", policy));
 root.registry.use(BrowserTools.INSTANCE, Maps.of());
 root.registry.use(CdpTools.INSTANCE, Maps.of());
+root.registry.use(ShellTools.INSTANCE, Maps.of());
 root.registry.use(SkillTools.INSTANCE, Maps.of());
 ```
 
-依赖（`filesystem` / `http` / `browser` / `cdp.browser` / `skills` 加 `agent.tools`）全部由各自的 `inject()` 声明。`inject()` 决定两点：依赖未就绪时 fiber 停留在 `PENDING`；`apply` 中 `ctx.get(...)` 必然可用（提供者已处于 ACTIVE）。声明在组件上意味着装配处漏写不了，`ToolComponent` 的多个实例也只写一次。
+依赖（`filesystem` / `http` / `browser` / `cdp.browser` / `shell` / `skills` 加 `agent.tools`）全部由各自的 `inject()` 声明。`inject()` 决定两点：依赖未就绪时 fiber 停留在 `PENDING`；`apply` 中 `ctx.get(...)` 必然可用（提供者已处于 ACTIVE）。声明在组件上意味着装配处漏写不了，`ToolComponent` 的多个实例也只写一次。
 
 ---
 
@@ -588,14 +597,15 @@ export CORDIS_JAVA_BASE_URL=https://api.openai.com/v1
 | `--browser-headful` | 无头模式 | 以有界面模式启动，便于观察 |
 | `--enable-cdp` | 关闭 | 再装配 8 个 `cdp_*` 工具（纯 CDP 引擎，不依赖 Playwright / node）；导航策略同样复用 `--allow-host`；与 `--enable-browser` 同开时默认用 `browser_*` |
 | `--cdp-chrome <path>` | 自动探测 | CDP 引擎用的 Chrome / Chromium / Edge 可执行文件（也可用环境变量 `CORDIS_JAVA_CDP_CHROME`） |
-| `--cdp-remote <url>` | 无 | CDP 引擎不启动本地 Chrome，连到外部已运行的浏览器（`http://host:9222`、`host:9222` 或 `ws://...`）；给出后忽略 `--cdp-chrome` / `--cdp-headful` 且与之互斥；关服务只断连接、不杀对端浏览器 |
+| `--cdp-remote <url>` | 无 | CDP 引擎不启动本地 Chrome，连到外部已运行的浏览器（`http://host:9222`、`host:9222` 或 `ws://...`）；与 `--cdp-chrome` / `--cdp-headful` 互斥（同时指定会直接报错退出）；关服务只断连接、不杀对端浏览器 |
 | `--cdp-headful` | 无头模式 | CDP 引擎以有界面模式启动 Chrome，便于观察 |
 | `--allow-exec <prog>` | 无 | 允许模型执行的本机程序名，可重复（`/usr/bin/python3` 会被归一成 `python3`；不接受 `*`）。未配置时不装配 `run_script` |
 | `--exec-timeout` | 60000 | 单次执行超时；到点先 TERM 再 KILL，按 ppid 从叶子到根清理整棵树 |
 | `--exec-approve` | 关闭 | 命令执行前挂在网页控制台上等人确认（默认 120s 无回应即拒绝）。只在白名单内部生效，必须搭配至少一个 `--allow-exec`；绑非回环地址时 banner 会告警 |
 | `--max-steps` | 32 | 单次对话的模型轮数上限；打满后**强制收尾**——不带工具清单再问一次出总结，`stopReason` 仍为 `MAX_STEPS` |
+| `--max-tokens` | 0（不下发） | 单次响应的输出上限（对应 `CORDIS_JAVA_MAX_TOKENS`）；0 表示由网关默认值决定 |
 | `--debug` | 关闭 | 观测模式：SSE 推 `stats` 帧（每次模型调用的历史文本量，按 system/user/assistant/tool 分桶，字符口径），`final` 帧与一次性 JSON 附 `requestCharsByStep`（逐次增长曲线）与 `finalRequestChars`（末次请求 = 历史 + system） |
-| `--max-steps` `--model` `--base-url` | — | 见 `--help` |
+| `--model` `--base-url` | `glm-5.3` / 无 | 模型名与 OpenAI 兼容网关地址，见 `--help` |
 
 ### 把参数放进 cordis.config
 
@@ -613,10 +623,12 @@ enable-http = true               # 装配 http 工具（不写则不装配；单
 enable-browser = true
 browser-channel = chrome
 enable-cdp = true                # 第二套纯 CDP 引擎；与 enable-browser 同开时默认用 browser_*
-# cdp-remote = http://browser:9222   # 连外部已运行的浏览器（给出后忽略 cdp-chrome）
+# cdp-remote = http://browser:9222   # 连外部已运行的浏览器（与 cdp-chrome / cdp-headful 互斥）
 allow-write = true
 debug = false
 ```
+
+> `run-agent.sh` 当前识别的配置键为：`port`、`bind`、`root`、`skills`、`model`、`base-url`、`max-steps`、`allow-host`、`enable-http`、`enable-browser`、`browser-channel`、`browser-headful`、`enable-cdp`、`cdp-chrome`、`cdp-remote`、`cdp-headful`、`allow-write`、`debug`；`--max-tokens`、`--allow-exec`、`--exec-timeout`、`--exec-approve` 需通过命令行参数或环境变量传入。
 
 ```bash
 ./scripts/run-agent.sh server                      # 全部按文件来
@@ -657,11 +669,11 @@ debug = false
 | GET | `/health` | 模型、记忆文件（`memory` 字段）、可见工具、技能数、写入策略、会话数、`http`/`httpScope`（`all`|`allowlist`|`deny-all`）、`browser`/`browserScope`/`browserPages`、`cdpBrowser`/`cdpScope`/`cdpPages`/`cdpMode`（`local`|`remote`）/`cdpRemote`（仅 remote）/`cdpConnected`、`browserDefault`（`playwright`|`cdp`）、`exec`/`execScope`/`execAllow`/`execTree`/`execApprove`（人审开着时另有 `execApproveTimeoutMs`、`execPending`） |
 | POST | `/chat` | `{"session":"可选","message":"...","stream":false}` → `{"session","answer","stopReason","steps","toolCalls","elapsedMs","events"}` |
 | POST | `/chat` | 加 `"stream":true` 或 `Accept: text/event-stream` → 逐帧 `data: {"type":...}` |
-| POST | `/reset` | `{"session":"..."}` 删除该会话的库内历史与内存缓存 |
+| POST | `/reset` | `{"session":"..."}` 删除该会话的库内历史（等当前轮次跑完并落库后再删） |
 | POST | `/stop` | `{"session":"..."}` → `{"session","stopping":true|false}` 打断该会话正在跑的一轮；被打断的那次请求以 `stopReason:CANCELLED` 收尾 |
 | POST | `/history` | `{"session":"..."}` → `{"session","count","messages":[{"role","content"}]}` 回放问答主干（qa=1，工具过程不返回） |
 | GET | `/sessions` | → `{"count","sessions":[{"id","title","createdAt","updatedAt","messages"}]}` 会话列表，最近活跃在前；`title` 取首条用户消息（压成一行、超 40 字截断） |
-| GET | `/vendor/marked.umd.js` | 页面依赖的第三方静态资源；白名单（不参与拼 classpath 路径），`Content-Type` 与一天缓存由服务端给 |
+| GET | `/vendor/<asset>` | 页面依赖的第三方/静态资源（白名单：`marked.umd.js`、`logo.png`，不参与拼 classpath 路径），`Content-Type` 与一天缓存由服务端给 |
 | GET | `/files?path=素材` | → `{"path","entries":[{"name","type":"dir|file","sizeBytes"}]}` 列一层目录（不递归），`path` 省略即工作区根；走同一套沙箱，越界与不存在都回 400 |
 | POST | `/reveal` | `{"path":"素材/产品说明.md"}` → `{"path","target","opened":true}` 让系统文件管理器打开它所在的目录（访达 `open -R` 选中）；越界 400、不存在 404、没有图形界面 500 |
 | GET/HEAD | `/media?path=素材/架构图.png` | 按白名单 MIME 供出工作区图片（png/jpg/jpeg/gif/webp/svg/bmp/ico/avif，≤ 32 MB）：固定 `Content-Type` + `X-Content-Type-Options: nosniff`、`Cache-Control: no-store`；SVG 另加 `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; sandbox`；HEAD 回 `X-Media-Size`。路径走同一套沙箱，越界 400、类型不在白名单 415、超过 32 MB 413 |
@@ -678,7 +690,7 @@ SSE 帧类型：`step`（进入第 n 轮，带当前工具快照）、`stats`（
 
 ### 并发模型
 
-锁仅保护单个会话的 `history`：同一会话串行，不同会话可真正并发。过程事件通过每次 run 独立的 `AgentListener` 传递，天然按次隔离，无需全局串行。另有一张 `running` 表记着「会话 → 当前 run 的句柄」，只给 `/stop` 用；会话内串行保证一个会话至多一条。
+`SessionService` 为每个 `sessionId` 维护一把引用计数的 `ReentrantLock`（`gates`），「读历史 → 跑 loop → 落库」以及 `/reset` 都在该会话锁内执行：同一会话串行，不同会话真正并发。过程事件通过每次 run 独立的 `AgentListener` 传递，天然按次隔离，无需全局串行。另有一张 `rounds` 表记着「会话 → 排队与运行中的所有 `AgentCall` 句柄」，供 `/stop` 一次性取消该会话的在途/排队轮次以及 `/health` 统计 `active`。
 
 ### AgentCli
 
@@ -784,33 +796,31 @@ CLI 完全静默、命令直接执行。
 Context root = Context.root();   // 内置 Scheduler：cordis-main-loop + cordis-worker
 
 // 能力：SQLite + 文件系统（写操作默认拒绝，须显式提供 ApprovalGate）
-root.registry.use(SqlitePlugin.INSTANCE, Maps.of("url", "jdbc:sqlite::memory:"));
+root.registry.use(SqlitePlugin.INSTANCE, Maps.of("url", "jdbc:sqlite::memory:")).await().join();
 root.registry.use(FileSystemPlugin.INSTANCE, Maps.of(
         "root", "/tmp/agent-ws",
-        "approval", (ApprovalGate) request -> true));         // 生产环境应替换为真实审批实现
+        "approval", (ApprovalGate) request -> true)).await().join(); // 生产环境应替换为真实审批实现
 
 // agent：需要一个 LlmClient 实现
 root.registry.use(AgentPlugin.INSTANCE, Maps.of(
         "llm", new OpenAiLlmClient(...),
         "maxSteps", 32,
-        "system", "你是一个谨慎的助手"));
+        "system", "你是一个谨慎的助手")).await().join();
 
-// 工具：每个工具对应一个 fiber，dispose 即下线
-root.registry.use(FileSystemTools.INSTANCE, Maps.of(),
-        Maps.of("filesystem", true, "agent.tools", true));
-root.registry.use(new ToolComponent(new MyTool()), Maps.of(),
-        Maps.of("agent.tools", true));                        // 自定义工具采用相同方式
+// 工具：依赖均声明在各自组件的 inject() 中；每个工具对应一个 fiber，dispose 即下线
+root.registry.use(FileSystemTools.INSTANCE, Maps.of()).await().join();
+root.registry.use(new ToolComponent(new MyTool()), Maps.of()).await().join(); // 自定义工具采用相同方式
 
-// 全部就绪后直接运行 loop
+// 全部就绪后直接运行 loop（history 必须是可变列表，loop 会向其中追加消息）
 AgentService agent = root.get("agent");
-AgentResult result = agent.run(Collections.emptyList(), "读一下 README.md").completion().join();
+AgentResult result = agent.run(new ArrayList<>(), "读一下 README.md").completion().join();
 ```
 
 > `cordis.agent.fs` 中的具体工具类（`ReadFileTool` 等）为包私有，统一由
 > `FileSystemTools` 注册；新增自定义工具时，实现 `Tool` 并由 `ToolComponent` 包装。
 >
 > 想一次装齐 agent + 会话层 + 文件/技能工具，用 `AgentKitPlugin`；出网能力用
-> `HttpKitPlugin`（`policy` 为空时它自己不装任何东西）。
+> `HttpKitPlugin`、命令执行能力用 `ShellKitPlugin`（`policy` 为空时它们自己不装任何东西）。
 
 ---
 
@@ -868,7 +878,7 @@ java -Dorg.slf4j.simpleLogger.showDateTime=true \
 | 文件读取范围 | 工作区沙箱 | `FileSystemPlugin` 的 `root` |
 | HTTP 出网 | 不装配工具；装配后仍为 deny-all（`--enable-http` 单独用时） | `--enable-http` + `--allow-host` / `HttpTools` 的 `policy` |
 | 浏览器导航 | 不装配工具；装配后仍为 deny-all | `--enable-browser` / `--enable-cdp` + `--allow-host`（两套引擎共用同一份白名单） |
-| 执行本机进程 | 不装配工具 | `--allow-exec <program>` / `ShellTools` 的 `policy` |
+| 执行本机进程 | 不装配工具 | `--allow-exec <program>` / `ShellPlugin` 或 `ShellKitPlugin` 的 `policy` |
 | 命令人审 | 不审（只看白名单） | `--exec-approve`：每条命令执行前挂在网页控制台（或 AgentCli 终端）等人表态 |
 | 浏览本机文件 | 始终拒绝 | `file://` / `data:` 直接拒绝 |
 
@@ -892,25 +902,25 @@ for d in LifecycleDemo TenantDemo HttpDemo SqliteDemo SseDemo AgentDemo MemoryDe
 done
 ```
 
-`BrowserToolDemo` 依赖 node，而 fat jar 里没有它；先跑一次 `./scripts/install-browser-deps.sh --dist target`，否则这一条会 FAILED。`CdpBrowserToolDemo` 不需要 node / Playwright 驱动，只要本机有 Chrome / Chromium / Edge。
+`BrowserToolDemo` 依赖 node，而 fat jar 里没有它；先跑一次 `./scripts/install-browser-deps.sh --dist target` 并导出 `PLAYWRIGHT_NODEJS_PATH`（或在系统 PATH 中已有 node >= 18），否则这一条会 FAILED。`CdpBrowserToolDemo` 不需要 node / Playwright 驱动，只要本机有 Chrome / Chromium / Edge。
 
 | Demo | 验证内容 |
 |---|---|
 | `LifecycleDemo` | 14 步装配全过程：依赖驱动挂载、撤销服务后的级联卸载、重新装配自动恢复 |
 | `TenantDemo` | `isolate` 分支隔离、同名服务互不可见、分支卸载不污染其他租户 |
-| `SqliteDemo` | 两段式初始化、依赖顺序无关、参数化查询、事务 |
-| `HttpDemo` | OkHttp 并发（10×200ms 总耗时接近单次）、超时、错误码 |
+| `SqliteDemo` | 依赖顺序无关、两段式异步初始化、建表与参数化查询、事件监听器 offload 查询、卸载重装恢复 |
+| `HttpDemo` | OkHttp 并发（10×200ms 总耗时接近单次）、依赖驱动热插拔、连接失败路径 |
 | `SseDemo` | SSE 逐事件、主循环零阻塞、主动取消、错误路径 |
 | `AgentDemo` | 脚本 LLM 打通 loop、工具热插拔、取消、流式分片聚合 |
 | `MemoryDemo` | 对话落库、业务插件重装后历史仍在、`tool_calls` 往返无损 |
 | `AgentHardeningDemo` | 工具异常回填合法 JSON、轮次事务、残缺配对自修复 |
 | `FsAgentDemo` | 沙箱/审批/大小上限 + 真实模型「读取 → 修改 → 再读取」（section 3 在缺少 `CORDIS_JAVA_APP_ID` 时自动跳过） |
 | `SkillAgentDemo` | 扫描、清单、窗口续读 + 「清单 → 选择 → 加载正文 → 读资源」（section 3 同样自动跳过） |
-| `ShellDemo` | 命令执行的底线：argv 不经 shell、禁内联代码、只跑工作区脚本、cwd 沙箱、环境变量清洗、超时杀树、输出截断、主循环 fail-fast（31 条） |
-| `AgentServerDemo` | `/health` 三态、流式与双会话并发的事件隔离、浏览器工具装配四态（5+3+4 条）、命令执行四态（默认不装 / 白名单装 / 策略拒绝 / 禁内联代码）、人审四态（未开 / 待审可见 / 允许后真跑 / 拒绝与超时都回 `denied`） |
+| `ShellDemo` | 命令执行的底线：argv 不经 shell、禁内联代码、只跑工作区脚本、cwd 沙箱、环境变量清洗、超时杀树、输出截断、主循环 fail-fast（32 条；沙箱环境无 `ps` 时跳过孙进程 1 条） |
+| `AgentServerDemo` | `/health` 与对话基础回归（5 条）、HTTP 工具装配与策略（6 条）、流式与三会话并发的事件隔离、浏览器工具装配四态（4 条）、命令执行五态（5 条）、人审七态（7 条），共 27 条断言 |
 | `HttpToolDemo` | 13 条断言，覆盖白名单、`*` 全开、重定向逐跳、截断、二进制、POST 回显、热插拔 |
 | `BrowserToolDemo` | 13 条断言，覆盖本地表单页 open→ref→type→click→读取 JS 执行结果、异步等待、截图、`file://` 与白名单拒绝、多页隔离 |
-| `CdpBrowserToolDemo` | 16 条断言，纯 CDP 引擎同一条链路：open/ref 解析、type+click 读 JS 结果、真实 keydown、异步等待、confirm 弹窗自动确定、链接点击导航、截图、`file://` 与白名单拒绝、多页隔离与关闭 |
+| `CdpBrowserToolDemo` | 17 条断言，纯 CDP 引擎同一条链路：open/ref 解析、type+click 读 JS 结果、真实 keydown、异步等待、confirm 弹窗自动确定、链接点击导航、截图、`file://` 与白名单拒绝、多页隔离与关闭、未知 ref 报错 |
 | `OpenAiAgentDemo` | 真实模型（需 `CORDIS_JAVA_APP_ID`）：多步 loop、流式与非流式结果一致性校验 |
 
 实测数据：Playwright 首次 `create` 8875ms、`launch` 3674~4302ms、`navigate` 913~4095ms；`PLAYWRIGHT_BROWSERS_PATH` 为空时 `channel=chrome` 仍可正常使用（Chrome 158）。
@@ -920,7 +930,6 @@ done
 ## 已知限制
 
 - **未移植 `symbols.intercept`**：TS 用它在本分支覆盖服务配置；本范例无消费方，故不提供表面生效、实际无消费方的 API。
-- **同一 session 的并发 `send` 未串行化**：`seq` 不会重复（数据库侧原子分配），但对话语义可能交错。需要严格串行时由调用方按 `sessionId` 加锁。
 - **skill 变更需重装插件**：未实现文件监听，重扫依靠 fiber reload。
 - **浏览器反爬为客观限制**：百度 `/s?wd=` 会返回安全验证页或导航超时，搜狗可正常使用。结构化数据（如天气）应使用官方 API，浏览器仅用于必须执行 JS 的页面。
 - **Playwright 体积**：`driver-bundle` 218MB，不应打包进 fat jar；生产镜像建议预装浏览器并设置 `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1`。不想带 node / Playwright 时改用 `--enable-cdp`：只需要镜像里有一个 Chrome / Chromium。
@@ -934,15 +943,17 @@ done
 ```
 src/main/java/cordis/
   core/      ← 优先阅读：Context → Fiber → Scheduler → Promise → EventsService
+  util/      ← Maps / Sets 集合构造辅助
   sqlite/    ← 两段式 `applyAsync` 的最简范例
-  http/      ← 原生异步桥接 + SSE + 白名单
+  http/      ← 原生异步桥接 + SSE + 白名单策略
   fs/        ← 沙箱与审批
   skill/     ← 清单/正文分离
+  shell/     ← 命令执行能力：argv、沙箱、环境清洗、进程树清理、人审板
   browser/   ← 共享 PageSnapshot；browser/playwright/ ← Playwright 引擎；browser/cdp/ ← 纯 CDP 引擎
   agent/     ← loop、工具、记忆、会话
-  agent/*/   ← 工具适配层（薄封装）
-  app/       ← AgentServer / AgentCli
-  demo/      ← 各能力均配有可执行断言
+  agent/*/   ← 工具适配层（fs/http/skill/shell/browser.*）+ llm wire 层 + kit 套装
+  app/       ← Launcher / AgentServer / AgentCli / WorkspaceInitializer
+  demo/      ← 16 个可执行验证 demo
 ```
 
 推荐顺序：`LifecycleDemo` → `core` 五个类 → `SqliteDemo` + `SqlitePlugin` → `HttpDemo` → `AgentDemo` → `AgentServer`。
@@ -955,8 +966,8 @@ src/main/java/cordis/
 |---|---|---|
 | JDK | 8 | 目标基线；`maven.compiler.source/target = 1.8` |
 | `sqlite-jdbc` | 3.21.0.1 | 纯 Java 实现、无本地库依赖，支持内存库与文件库 |
-| `okhttp` | 3.14.9 | 4.x 起改用 Kotlin 实现并引入 `kotlin-stdlib`；本项目仅需 `enqueue` 异步回调 |
-| `jackson-databind` | 2.17.2 | 仅用于 wire 层（OpenAI 兼容协议）；2.17 为 Java 8 基线，3.x 要求 JDK 17 |
+| `okhttp` | 3.14.9 | 4.x 起改用 Kotlin 实现并引入 `kotlin-stdlib`；本项目用于 `HttpService` 异步 `enqueue`、CDP WebSocket（`CdpConnection`）以及同步 `execute()`（`OpenAiLlmClient`、`HttpCaller`） |
+| `jackson-databind` | 2.17.2 | 用于 OpenAI wire 层、工具适配层、`cordis.app` HTTP/CLI 编解码、`SkillMeta` 与 `cordis.browser.cdp`；`cordis.core` 与顶层 `cordis.agent` 不依赖它；2.17 为 Java 8 基线，3.x 要求 JDK 17 |
 | `playwright` | 1.65.1 | 官方主 pom 仍为 source/target 8；1.64+ 提供 `ariaSnapshot(AI)` 与 `getByRef` |
 | `slf4j-api` | 2.0.17 | 日志门面，2.x 基线 Java 8；框架仅依赖 API，不绑定实现 |
 | `slf4j-simple` | 2.0.17 | `runtime` scope 的便捷 binding（输出至 stderr），供 demo 与 AgentServer 直接运行；作为库引入时应替换为自有实现 |

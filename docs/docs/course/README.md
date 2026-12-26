@@ -45,10 +45,10 @@
 
 ```mermaid
 graph TD
-  App["应用层<br/>HTTP + SSE · CLI"]
-  Adapt["适配层<br/>工具（fs / http / browser / skill）"]
+  App["应用层<br/>Launcher · HTTP + SSE · CLI"]
+  Adapt["适配层与套装<br/>工具（fs / http / browser / cdp / skill / shell）· kit · llm wire"]
   Agent["编排层<br/>loop · 工具表 · 记忆 · 会话"]
-  Cap["能力层<br/>文件 · SQLite · HTTP · 浏览器 · 技能"]
+  Cap["能力层<br/>文件 · SQLite · HTTP · 浏览器（Playwright / CDP）· 技能 · 命令执行"]
   Core["内核<br/>Context · Fiber · Registry · Scheduler · Promise · Events"]
 
   App --> Adapt
@@ -67,4 +67,4 @@ graph TD
 > agent = 一个 for 循环 + 一份工具清单 + 一段可增长的历史 + 一圈默认关死的权限。
 > 循环负责"再试一次"，工具负责"真的做"，历史负责"记得做过什么"，权限负责"别把机器交出去"。
 
-这四件事在这个仓库里分别落在 `AgentService`、`ToolService`、`MemoryService`、`HttpAccessPolicy` / `PathScope` / `ApprovalGate` 上。后面每一章拆一件。
+这四件事在这个仓库里分别落在 `AgentService`、`ToolService`、`MemoryService`、`HttpAccessPolicy` / `PathScope` / `ApprovalGate` / `CommandPolicy` / `ApprovalBoard` 上。后面每一章拆一件。

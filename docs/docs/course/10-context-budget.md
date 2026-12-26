@@ -45,14 +45,13 @@ flowchart LR
 最有效的优化不是压缩描述，而是**根本不装**：
 
 ```java
-// 没配白名单就不装配 http 工具：模型看不到、用不了，也不占 function 定义预算
-if (config.httpAccess() != null) {
-    fibers.add(ctx.registry.use(HttpPlugin.INSTANCE, ...).await().join());
-    fibers.add(ctx.registry.use(HttpTools.INSTANCE, ...).await().join());
-}
+// 未开 --enable-http 时 config.httpPolicy() 为 null，HttpKitPlugin 空转：
+// 模型看不到出网工具，也不占 function 定义预算
+fibers.add(ctx.registry.use(HttpKitPlugin.INSTANCE,
+        Maps.of("policy", config.httpPolicy(), ...)).await().join());
 ```
 
-同一个理由支撑了浏览器工具的默认关闭、写文件默认拒绝。这三个决定的表面理由是安全（第十一章），但它们在预算上同样成立：**能力默认不存在，顺便省了它的声明成本**。
+同一个理由支撑了浏览器工具（`--enable-browser` / `--enable-cdp`）与命令执行工具（`--allow-exec`）的默认不装配。这些决定的首要理由是安全（第十一章），但在预算上同样成立：**高风险可选能力默认不装配，顺便省掉了它的声明成本**。（注：文件写/删工具 `write_file`/`edit_file`/`delete_file` 仍随 `FileSystemTools` 一起注册，默认只读是在执行时由 `ApprovalGate.denyAll()` 拦截。）
 
 顺带一个副作用：工具越少，模型选错的概率越低。这是少数"省钱和省心同向"的优化。
 
@@ -119,7 +118,8 @@ flowchart TD
 | `filesystem.readSync` | 2MB | 拒绝 |
 | `filesystem.writeSync` | 1MB | 拒绝 |
 | `http_get` 响应 | 64KB | 截断并标记 `truncated: true` |
-| `browser` 快照 | 无障碍树（数百字符） | 不是 `innerHTML` |
+| `browser` / `cdp` 快照 | 无障碍树（默认硬上限 `12000` 字符） | 头 70% + 尾 30% 截断并标记 `truncated: true`，不是 `innerHTML` |
+| `run_script` 输出 | stdout / stderr 各 `32KB` | 读完即弃并标记 `truncated: true` |
 
 两条设计经验：
 

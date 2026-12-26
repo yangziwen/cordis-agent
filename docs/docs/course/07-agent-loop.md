@@ -72,13 +72,13 @@ List<Tool> available = tools.snapshot();
 
 因为**同一轮的工具调用必须面对同一个现实**。如果快照在轮中变化，"模型看到 5 个工具、实际执行时只剩 3 个"就会发生，而模型对此一无所知，只会觉得"这个工具怎么坏了"。
 
-在这个快照语义下，"模型请求了但执行时已卸载"的情况仍然可能发生（快照之后被 dispose），此时回填：
+在这个快照语义下，`dispatch` 只在本轮拍好的不可变 `available` 列表里查找工具：快照之后才被 `dispose` 的工具本轮仍会按快照执行完，从下一轮起才会消失；而如果模型调用了本轮快照里本就不存在的工具（例如上一轮已被卸载、模型凭历史继续请求，或编造了名字），则回填：
 
 ```
 {"error":"unknown tool: math"}
 ```
 
-模型能看到，下一轮重新取快照就不会再请求它。**同一轮内一致，跨轮允许变化**——这就是热插拔的正确语义。
+模型能看到，下一轮就不会再请求它。**同一轮内一致，跨轮允许变化**——这就是热插拔的正确语义。
 
 ## 7.4 纪律二：system 每轮重新求值
 
@@ -101,7 +101,12 @@ public interface SystemProvider {
 final SystemProvider system = () -> {
     SkillService skills = ctx.get("skills");
     String section = skills == null ? "" : skills.systemSection();
-    return section.isEmpty() ? BASE_SYSTEM : BASE_SYSTEM + "\n\n" + section;
+    String base = config.system() == null ? BASE_SYSTEM : config.system();
+    String prompt = section.isEmpty() ? base : base + "\n\n" + section;
+    if (config.browser() && config.cdpBrowser()) {
+        prompt = prompt + "\n\n" + DUAL_BROWSER_NOTE;
+    }
+    return prompt;
 };
 ```
 
@@ -191,18 +196,21 @@ call.dispose();     // 不等了
 
 ```mermaid
 stateDiagram-v2
+  state "轮初检查取消" as Check
   state "调用模型" as Call
-  state "轮间检查取消" as Check
   state "执行工具" as Exec
   state "已取消" as Cancelled
 
-  [*] --> Call
-  Call --> Check: 本轮返回
-  Check --> Exec: 未取消
+  [*] --> Check
   Check --> Cancelled: isCancelled
-  Exec --> Check
+  Check --> Call: 未取消
+  Call --> [*]: 无 tool_calls（ANSWERED）
+  Call --> Exec: 有 tool_calls
+  Exec --> Check: 下一轮
   Cancelled --> [*]: completion 以 CancellationException 失败
 ```
+
+注意取消检查只在**每轮循环开头（`llm.chat` 之前）**以及**打满 `maxSteps` 进入强制收尾之前**各做一次——`llm.chat` 返回与 `dispatchAll` 执行工具之间不中断，确保历史始终停在 `tool_calls` 与 `tool` 结果配对完整的位置。
 
 这是刻意的取舍：真正的毫秒级取消需要流式读循环配合（在 `readUtf8Line` 里判标志），复杂度大幅上升，收益有限。当前语义足够"用户点停止"这个场景——最多多等一次模型往返。HTTP 层的 `POST /stop` 就是这层封装：置标志、立刻返回，收尾归那条 `/chat` 连接（它以 `stopReason:CANCELLED` 收尾）。
 
@@ -234,7 +242,7 @@ listener.onStep(step, available.size());            // 会话级：本次 run �
 | 适合 | 日志、指标、审计 | UI 实时输出、流式响应 |
 | 监听器抛异常 | 被 `emit` 吞掉并记录 | 被 `guard` 吞掉并记录 |
 
-两者都在同一位置发出，顺序一致。区别只是"发给全世界"还是"只发给你"。
+`step`、`toolResult`、`reply` 三类事件在两处同位置发出（区别在于 `ctx.events.emit` 投递到主循环执行，而 `AgentListener` 在当前 worker 线程上同步直调）；此外 `onToolStart` 与 `onStats` 仅走 `AgentListener`，不发全局事件。
 
 ## 7.10 请求体积观测
 

@@ -37,7 +37,7 @@
 #   browser-channel =                # 留空 = 用 Playwright 自带的 chromium
 #   enable-cdp = true                # 第二套纯 CDP 引擎（cdp_* 工具），可与 enable-browser 同开
 #   cdp-chrome =                     # 留空 = 自动探测本机 Chrome/Chromium/Edge
-#   cdp-remote =                     # 连外部已运行的浏览器 CDP（如 http://browser:9222 或 ws://...）；非空时忽略 cdp-chrome
+#   cdp-remote =                     # 连外部已运行的浏览器 CDP（如 http://browser:9222 或 ws://...）；与 cdp-chrome / cdp-headful 互斥
 #   allow-write = true
 #   debug = true
 #

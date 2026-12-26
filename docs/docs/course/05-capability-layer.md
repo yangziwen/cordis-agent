@@ -22,7 +22,7 @@ graph TD
   App["应用层<br/>把 loop 装进 HTTP"]
   Adapt["适配层<br/>参数解析 + 结果塑形"]
   Agent["编排层<br/>loop"]
-  Cap["能力层<br/>fs · sqlite · http · browser · skill"]
+  Cap["能力层<br/>fs · sqlite · http · browser(playwright/cdp) · shell · skill"]
   Core["内核"]
 
   App --> Adapt
@@ -91,7 +91,7 @@ http.get(url).then(res -> res.body);          // OkHttp enqueue，原生异步
 | JDBC / 文件 / 浏览器 | `offload` 到扩展池 | 一个 worker 线程 |
 | HTTP（OkHttp `enqueue`） | 原生异步回调 | 不占扩展池 |
 
-这不是不一致，而是**按底层能力选择**：JDBC 只有阻塞 API，必须借线程；OkHttp 本来就有异步接口，多借一个线程是纯浪费。代价是两条路径的心智模型不同——`offload` 用完了会还线程，`enqueue` 的回调在 OkHttp 自己的 dispatcher 线程上，所以 `HttpCaller` 里同样只做"投递回主循环"这一件事。
+这不是不一致，而是**按底层能力选择**：JDBC 只有阻塞 API，必须借线程；OkHttp 本来就有异步接口，多借一个线程是纯浪费。代价是两条路径的心智模型不同——`offload` 用完了会还线程，而 `HttpService` 里 `enqueue` 的回调跑在 OkHttp 自己的 dispatcher 线程上，所以回调里只做"通过 `Deferred` 投递回主循环"这一件事。（至于工具适配层的 `HttpCaller`，因为本身已经跑在工具线程池上，直接用同步 `execute()` 完成逐跳请求。）
 
 判断标准很简单：**底层有没有非阻塞接口？** 有就用，没有就 offload。
 
@@ -128,19 +128,21 @@ if (!anchor.toRealPath().startsWith(root)) { throw } // 真实路径校验
 
 理由：任何调用方都可能传进一个 `../../etc/passwd`。如果沙箱校验放在上层，那么"绕过校验"只需要换一个调用方。放在能力层内部，就没有"另一个入口"。
 
-同理，HTTP 的重定向逐跳校验放在 `HttpCaller`，而不是放在"给模型用的 http 工具"里。**边界必须和实现贴在一起**，否则它迟早被复制粘贴掉。（第十一章展开具体策略。）
+同理，给模型用的 HTTP 出网通道把重定向逐跳校验收拢在 `cordis.agent.http.HttpCaller` 里（由 `http_get` 和 `http_post` 共用，而不是在每个工具里各自复制粘贴一份；而底层通用的 `HttpService` 本身不设业务白名单，供程序自身访问网关等场景使用）。**边界必须贴近统一入口**，否则它迟早被复制粘贴掉。（第十一章展开具体策略。）
 
 ## 5.6 能力清单
 
 | 能力 | 服务名 | 关键方法 | 特点 |
 |---|---|---|---|
 | 文件 | `filesystem` | `readSync` / `writeSync` / `grepSync` | 沙箱、审批、上限、原子写 |
-| SQLite | `sqlite` | `execute` / `query` / `transaction` | 两段式初始化、共享连接、写锁 |
-| HTTP | `http` | `get` / `postJson` / `stream` | 原生异步、逐跳白名单 |
-| 浏览器 | `browser` | `openSync` / `snapshotSync` / `clickSync` | Playwright、按 `ref` 操作 |
+| SQLite | `sqlite` | `execute` / `query` / `transaction` | 两段式初始化、共享连接（写锁在上层 `MemoryService`） |
+| HTTP | `http` | `get` / `postJson` / `stream` | 原生异步、SSE 增量解析（模型出网逐跳白名单由适配层 `HttpCaller` 施加） |
+| 浏览器（Playwright） | `browser` | `openSync` / `snapshotSync` / `clickSync` | Playwright、按 `ref` 操作、导航白名单 |
+| 浏览器（纯 CDP） | `cdp.browser` | `openSync` / `snapshotSync` / `clickSync` | 直连 CDP WebSocket、不依赖 node/Playwright、支持远程浏览器 |
+| 命令执行 | `shell` | `runSync` | argv 不经 shell、工作区脚本沙箱、环境清洗、超时杀进程树、人审板 |
 | 技能 | `skills` | `list` / `systemSection` / `bodySync` | 清单常驻、正文窗口 |
 
-五者的共同点：**都只返回领域对象，都不知道模型的意图**。区别只在阻塞特性与安全策略。
+这些能力的共同点：**都只返回领域对象，都不知道模型的意图**。区别只在阻塞特性与安全策略。
 
 ## 5.7 代价
 

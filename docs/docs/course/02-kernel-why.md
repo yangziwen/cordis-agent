@@ -5,7 +5,7 @@
 一个 agent 至少要装这些零件：
 
 ```
-文件系统 · SQLite · HTTP · 浏览器 · 技能 · 工具表 · 模型客户端 · agent loop · 记忆 · 会话
+文件系统 · SQLite · HTTP · 浏览器（Playwright / CDP）· 命令执行 · 技能 · 工具表 · 模型客户端 · agent loop · 记忆 · 会话
 ```
 
 最直觉的装法是：
@@ -65,9 +65,9 @@ stateDiagram-v2
   LOADING --> ACTIVE: apply / applyAsync 结算成功
   LOADING --> FAILED: 抛异常
   ACTIVE --> UNLOADING: 依赖消失 / dispose
-  UNLOADING --> DISPOSED: effect 逆序回收完成
-  UNLOADING --> PENDING: 依赖恢复
-  FAILED --> DISPOSED
+  FAILED --> UNLOADING: 依赖消失 / dispose
+  UNLOADING --> DISPOSED: dispose 时 effect 逆序回收完成
+  UNLOADING --> PENDING: 依赖消失卸载完成（等待恢复）
 ```
 
 它维护三样东西：
@@ -163,8 +163,8 @@ flowchart LR
 | 4 | `fiber.register()` 把整根插件的生命周期登记为 root fiber 的一个 effect，label 为 `registry.use(name)`，落在 root fiber 的 `disposables` 里：插件的存续从此是父 fiber 的一项 effect |
 | 5 | `refresh()` 发现 `inject` 为空，直接 `reload()`：状态转 `LOADING`，随即执行 `apply` |
 | 6 | `apply` 里 `new DatabaseService(ctx, …)`，构造器调用 `ctx.provide("database", s)`：写 store、记进 `provisions`，并给根上下文登记默认 isolate 标签 |
-| 7 | 提供者此刻还不是 `ACTIVE`，`provide` 的广播推迟一拍（`executeLater`）；转 `ACTIVE` 后才对每个 provision 调 `onServiceChanged`。`Context.get` 也只认 `ACTIVE` 的提供者 |
-| 8 | `use(SERVER)`：依赖 `database` 由 SERVER 自己声明（`Component.requires`），档案、fiber、effect 全部就位，但依赖判否，fiber 停在 `PENDING`——装配顺序因此无所谓 |
+| 7 | 提供者此刻还处于 `LOADING`（尚未 `ACTIVE`），`provide` 不会立刻广播；等 `apply` 结算转成 `ACTIVE` 后，fiber 再对每个 provision 调 `onServiceChanged`（只有提供者已经 `ACTIVE` 时动态 `provide` 才会用 `executeLater` 推迟一拍）。`Context.get` 也只认 `ACTIVE` 的提供者 |
+| 8 | `use(SERVER)`：依赖 `database` 由 SERVER 自己声明（`Component.requires`）；`use()` 返回时 fiber 处于 `PENDING`（挂载任务刚投递到主循环尚未执行）。若此时依赖尚未就绪，`refresh()` 判否后它会继续停在 `PENDING` 等待——装配顺序因此无所谓 |
 | 9 | 依赖就绪的判定就是 `ctx.get(name) != null`：标签沿父链解析命中、提供者 `ACTIVE`、`applicable` 放行，三条同时成立才 `reload` |
 | 10 | `apply` 返回后 fiber #2 转 `ACTIVE`，`apply` 里用 `ctx.on` 注册的监听器记进本 fiber 的 `disposables`，两根 fiber 此时都处于 `ACTIVE` |
 | 11 | `dbFiber.dispose()` 投递到主循环 → `markDisposed` → `unload`：先逆序跑完 effect，再 `releaseProvisions` 撤销服务 |
@@ -198,7 +198,7 @@ fiber.dispose();                         // 下线，effect 逆序回收
 | 问题 | 内核给的答案 |
 |---|---|
 | 模型客户端初始化要 3 秒，期间别的东西能不能先装 | `applyAsync`，fiber 停在 LOADING，主循环不阻塞 |
-| 没配 HTTP 白名单时，http 工具就不该存在 | 不 `use()` 即可，模型看不到、也不占 system 预算 |
+| 未开启 `--enable-http` 时，http 工具就不该存在 | 不 `use()`（或由 kit 判定空转）即可，模型看不到、也不占 system 预算 |
 | 某个工具要热下线 | `fiber.dispose()`，下一轮快照里它就消失 |
 | 技能目录改了 | 重装 SkillPlugin，reload 触发重扫 |
 | 卸载时连接泄漏 | effect 逆序回收，连接关闭写在清理函数里 |

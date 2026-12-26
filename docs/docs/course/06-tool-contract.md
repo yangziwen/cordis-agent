@@ -26,7 +26,7 @@ flowchart LR
   end
   subgraph HOST["宿主侧"]
     R["run(arguments)"]
-    C["能力层<br/>fs / http / browser"]
+    C["能力层<br/>fs / http / browser / shell / skill"]
   end
   N --> P["请求体 tools[]"]
   D --> P
@@ -106,8 +106,8 @@ try {
 |---|---|---|
 | 模型调用失败 | 整个 run rejected | 网络断了重试一轮没意义，交给调用方 |
 | 工具执行抛异常 | 回填 `{"error":...}` | 工具坏了是常态，模型能换路 |
-| 工具名不存在 | 回填 `unknown tool: xxx` | 可能在"模型请求"与"执行"之间被热卸载了 |
-| 参数 JSON 非法 | 由工具自己决定是否抛 | 抛了就变成上一条 |
+| 工具名不存在 | 回填 `unknown tool: xxx` | 本轮快照里没有该工具（例如上一轮已被热卸载、模型凭历史继续请求，或模型幻觉拼错） |
+| 参数 JSON 非法 | 由工具自己决定是否抛 | 抛了就走上面「工具执行抛异常」那一条 |
 
 一句话：**模型能处理的错误，交给模型；模型处理不了的，交给人。**
 
@@ -151,7 +151,7 @@ flowchart TD
 | 形态 | 例子 | 特点 |
 |---|---|---|
 | 薄封装 | `read_file`、`list_dir` | 解析参数 → 调 `*Sync` → 塑形 JSON |
-| 带策略 | `http_get`、`browser_*` | 调用前过白名单、逐跳校验 |
+| 带策略 | `http_get`、`browser_*`、`cdp_*`、`run_script` | HTTP 逐跳白名单校验；浏览器校验导航前与重定向后最终 URL；命令执行校验程序白名单、脚本沙箱与可选人审 |
 | 带自纠错 | `use_skill` | 名字拼错时返回可用列表，让模型自己改 |
 
 第三种值得单独说。`use_skill("markdown-writter")` 会失败，但错误文本里带上 `available: markdown-writer, pdf, ...`，模型下一轮就能自己改对。**把纠错信息设计进错误消息**，能显著减少无效轮次——这也是为什么错误必须是结构化的文本而不是堆栈。

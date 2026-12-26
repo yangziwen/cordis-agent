@@ -15,46 +15,65 @@ fibers.add(ctx.registry.use(SqlitePlugin.INSTANCE, ...).await().join());
 fibers.add(ctx.registry.use(MemoryPlugin.INSTANCE, Maps.of()).await().join());
 // 套装：agent + 会话层 + 文件工具 + 技能工具，一次装齐
 fibers.add(ctx.registry.use(AgentKitPlugin.INSTANCE, ...).await().join());
-// 套装自带开关：policy 为空时它自己不装任何东西（模型看不到出网工具）
+// 套装自带开关：policy 为空时它们自己空转（模型看不到出网 / 命令执行工具）
 fibers.add(ctx.registry.use(HttpKitPlugin.INSTANCE, ...).await().join());
+if (config.execApprove())        { approvals = new ApprovalBoard(...); }
+fibers.add(ctx.registry.use(ShellKitPlugin.INSTANCE, ...).await().join());
 if (config.browser())            { /* BrowserPlugin + BrowserTools */ }
+if (config.cdpBrowser())         { /* CdpBrowserPlugin + CdpTools */ }
 ```
 
-四个要点：
+五个要点：
 
 **依赖不在装配处。** 每条 `use(...)` 只带配置，`filesystem` / `sqlite` / `agent.tools` 这些依赖由组件自己的 `inject()` 声明。装配清单因此只回答"装哪些、给什么配置"，不再重复每个插件的依赖知识——`ToolComponent` 的十个实例共用一条 `agent.tools` 声明，漏写也就无从谈起。
 
 **`.await().join()` 让装配变成显式的顺序。** 第二章说过依赖驱动可以容忍任意顺序，但服务启动最好还是"装好了再往下走"——启动失败要在启动阶段暴露，而不是运行到第三次对话才发现 memory 没起来。
 
-**可选能力是装配开关，不是配置开关。** 没配白名单就没有 http 工具——不装的东西不存在，模型看不到、不占预算、也没有被误用的可能。区别只在于开关放在哪：`HttpKitPlugin` 把这条判断收进自己内部（`policy` 为空就立即 ACTIVE 但什么都不装），宿主于是无条件 use 它，不必再写 `if`。
+**可选能力是装配开关，不是配置开关。** 未开启 `--enable-http` 时 `config.httpPolicy()` 为 `null`，`HttpKitPlugin` 空转（不装 http 工具，模型看不到、不占预算）；同理未配置 `--allow-exec` 时 `ShellKitPlugin` 空转，未开 `--enable-browser` / `--enable-cdp` 时不装浏览器。`HttpKitPlugin` 与 `ShellKitPlugin` 把这条判断收进自己内部，宿主于是无条件 use 它们，不必再写 `if`。
 
 **成套能力做成 kit。** "一个能跑的 agent 需要哪几根 fiber"是知识，不该在每个宿主里重复一遍。`AgentKitPlugin` 装四根（agent / sessions / agent.fs / agent.skills），并通过 `Kits.ready` 逐个 await 后核对状态：**kit 是 ACTIVE 就保证这四根都 ACTIVE**，否则 kit 自己 FAILED 并把卡住的那根报出来。卸载同样整体生效——子 fiber 已注册成 kit fiber 的 effect，`dispose()` 一次级联摘干净。
 
-**每个 fiber 都记着。** `fibers` 列表在 `stop()` 时逆序 dispose，整个进程优雅收摊。
+**每个 fiber 都记着。** `AgentServer.close()` 会先关闭 `approvals`（立刻唤醒挂起等待人审的请求）、停掉 HTTP 服务，再遍历 `fibers` 逐个 `dispose()`，最后 `awaitIdle()` + `scheduler.shutdown()` 优雅收摊。
 
 ## 12.2 接口：端点一览
 
 | 方法 | 路径 | 用途 |
 |---|---|---|
-| GET | `/health` | 模型、记忆文件、可见工具、技能数、写入策略、会话数、http/browser 状态 |
+| GET | `/`（及 `/index.html`） | 网页控制台（同源单文件 HTML，`web/index.html`） |
+| GET | `/health` | 模型、工作区、记忆文件、可见工具、技能数、写入策略、会话数、http / browser / cdpBrowser / exec 及审批状态 |
 | POST | `/chat` | `{"session","message","stream"}` → 一次性 JSON 或 SSE |
 | POST | `/reset` | 删除该会话的库内历史（等当前轮次跑完再删，避免被落库写回） |
 | POST | `/stop` | 打断该会话正在跑的一轮（`stopping:false` = 当时没在跑） |
 | POST | `/history` | 回放问答主干（qa=1） |
+| GET | `/sessions` | 会话列表（id、首问标题、消息数、创建/更新时间），最近活跃在前 |
 | GET | `/files?path=...` | 列一层目录（不递归），供网页右侧文件树按需展开 |
-| GET | `/vendor/marked.umd.js` | 页面用的第三方静态资源（白名单 + 一天缓存）；markdown 渲染不走 CDN |
+| GET / HEAD | `/media?path=...` | 按白名单 MIME 供出工作区图片（≤32MB，SVG 加 CSP sandbox，HEAD 回 `X-Media-Size`） |
+| GET / POST | `/approvals` | 查询待审命令与提交允许/拒绝决定（未开 `--exec-approve` 时回 400） |
+| GET | `/vendor/<asset>` | 页面静态资源白名单（`marked.umd.js`、`logo.png` + 一天缓存）；markdown 渲染不走 CDN |
 | POST | `/reveal` | 交给系统文件管理器打开该项所在的目录（访达 `open -R`）；路径先过同一套沙箱 |
 
-`/health` 值得单独说：它把**安全状态**和**能力状态**都暴露出来了。
+`/health` 值得单独说：它把**安全状态**和**能力状态**都暴露出来了（默认只读、未开出网/浏览器/命令执行时示例）：
 
 ```json
-{"model":"gpt-4o","memory":"/ws/memory.db",
- "tools":["read_file","list_dir","grep","use_skill"],
- "skills":3,"write":"deny-all",
- "http":"deny-all","browser":null,"sessions":2}
+{
+  "status": "ok",
+  "model": "glm-5.3",
+  "root": "/ws",
+  "memory": "/ws/memory.db",
+  "skills": 3,
+  "sessions": 2,
+  "active": 0,
+  "debug": false,
+  "write": "denied",
+  "http": "disabled",
+  "browser": "disabled",
+  "cdpBrowser": "disabled",
+  "exec": "disabled",
+  "tools": ["delete_file", "edit_file", "grep", "list_dir", "read_file", "use_skill", "write_file"]
+}
 ```
 
-为什么 `write` 和 `http` 要出现在健康检查里？因为最危险的状态是"你以为关着，其实开着"。让它在每次探活时都出现在你眼前。
+为什么 `write`、`http`、`browser`、`exec` 都要出现在健康检查里？因为最危险的状态是"你以为关着，其实开着"。让它在每次探活时都出现在你眼前。
 
 ## 12.3 流式：五种帧
 
@@ -65,74 +84,73 @@ sequenceDiagram
   participant A as AgentService
 
   C->>S: POST /chat {stream:true}
-  S-->>C: data: {"type":"step","step":1,"tools":[...]}
-  S-->>C: data: {"type":"tool_start","name":"read_file"}
+  S-->>C: data: {"type":"step","index":1,"tools":7}
+  S-->>C: data: {"type":"tool_start","name":"read_file","arguments":"..."}
   S-->>C: data: {"type":"tool","name":"read_file","result":"..."}
-  S-->>C: data: {"type":"step","step":2,...}
+  S-->>C: data: {"type":"step","index":2,"tools":7}
   S-->>C: data: {"type":"final","answer":"...","stopReason":"ANSWERED"}
 ```
 
 | 帧 | 时机 | 客户端用途 |
 |---|---|---|
-| `step` | 进入第 n 轮 | 显示"思考中"，并了解本轮可见工具 |
-| `tool_start` | 发出工具调用前 | 显示"正在读文件…" |
+| `step` | 进入第 n 轮 | 显示"第 n 轮"，并给出当前可见工具数（`index` + `tools`） |
+| `tool_start` | 发出工具调用前 | 显示"正在调用…"及参数摘要（`name` + `arguments`） |
 | `tool` | 工具返回 | 显示结果，或折叠起来 |
-| `final` | 终答 | 结束，带 `stopReason` 与 `steps` |
+| `final` | 终答 | 结束，带 `stopReason`、`steps`、`toolCalls`、`elapsedMs` |
 | `error` | 异常 | 展示错误 |
 
 服务端开 `--debug` 时多一种 `stats` 帧（每次模型调用前），字段是 `systemChars` / `historyChars`（user + assistant + tool 之和）/ 三个分桶 / `messages`。它是**观测**而非流程，字段随实现变化，所以按"可选帧"处理：客户端不认识就丢掉。网页控制台把它渲染成 `↳ 请求 1,234 字符历史 + system 320：user 18 · assistant 900 · tool 133 · 4 条`，正好能看出跨轮记忆与工具结果的增长。
 
 `tool_start` 和 `tool` 分开，是因为它们的时间差可能很长（浏览器渲染好几秒）。没有 `tool_start`，用户会以为卡住了。
 
-`step` 帧带**当前工具快照**，这让前端可以显示"这个 agent 现在能做什么"——热插拔的效果对用户可见。
+`step` 帧带着本轮轮次（`index`）与可见工具数量（`tools`），前端据此展示每轮状态变化——热插拔导致工具数量增减时也能直接看出来。
 
-## 12.4 并发：锁只保护一个东西
+## 12.4 并发：锁只保护单个会话
 
-agent 服务最容易写错的地方是并发。这里的策略很小：
+agent 服务最容易写错的地方是并发。这里的策略收拢在 `SessionService` 里，只保护单个 `sessionId`：
 
 ```java
-synchronized (history) {
-    // 同一会话：加载 → 跑 loop → 落库 → 收敛为 qa 主干
+gate.lock.lock();
+try {
+    // 同一会话：从库加载问答主干 → 跑 loop → 全文落库
+    List<LlmMessage> history = memory.loadQaSync(sessionId);
+    ...
+} finally {
+    gate.lock.unlock();
 }
 ```
 
-- **同一会话串行**：一个会话的两次 chat 不能交错读写历史（否则出现"问题A、问题B、答案B、答案A"）。
-- **不同会话真并发**：各持一把 `history` 锁，互不阻塞。
+- **同一会话串行**：`SessionService` 按 `sessionId` 分配引用计数的 `Gate`（`ReentrantLock`，归零即回收），同一会话的 `send` 与 `resetSync` 都在这把锁内排队，不会交错读写历史或并发踩同一个文件。
+- **不同会话真并发**：各持一把会话锁，互不阻塞。
 - **过程事件不经过锁**：每次 run 一个 `AgentListener`，天然按次隔离。
 
 ```mermaid
 flowchart LR
-  C1["会话 alice"] --> L1["synchronized(history_alice)"]
-  C2["会话 bob"] --> L2["synchronized(history_bob)"]
+  C1["会话 alice"] --> L1["Gate(alice).lock"]
+  C2["会话 bob"] --> L2["Gate(bob).lock"]
   L1 --> P["扩展池 worker"]
   L2 --> P
   P --> T["agent loop"]
 ```
 
-对比一下常见的错误做法：给整个 `/chat` 处理器加一把全局锁。那样并发度直接退化为 1，两个用户互相排队等模型——而这把锁本来只需要保护一个 `List`。
+对比一下常见的错误做法：给整个 `/chat` 处理器加一把全局锁。那样并发度直接退化为 1，两个用户互相排队等模型——而锁本来只需要隔离同一个会话。
 
-## 12.5 落库与内存视图的一致性
+## 12.5 落库与单一事实来源
 
-这是实现里一个很细但很关键的决策：
+`SessionService` 在 `finally` 中负责收尾落库（`persistQuietly`），且**服务端不设常驻内存会话缓存**：
 
 ```java
-private void persist(String session, List<LlmMessage> history, int before) {
-    try {
-        memory.appendAllSync(session, produced);   // 全文落库
-    } catch (RuntimeException e) {
-        LOG.warn("persist failed, session={}", session, e);   // 失败不砸响应
-    } finally {
-        trimToQa(history);      // 无条件收敛为问答主干
-    }
+try {
+    result = agent.runBlocking(history, input, call, observer, stats);
+} finally {
+    persistQuietly(sessionId, history, before);   // 全文落库，失败只发 session/persist-error
 }
 ```
 
 两条规则：
 
-1. **落库失败不影响答案**。答案已经给了用户，不该因为存储故障把整次响应变成 500。
-2. **内存视图无条件收敛**。把工具过程行从内存里移除，让内存视图和"从库加载的 `loadQa` 视图"完全一致。
-
-第 2 条的价值在于**消除双份真相**。如果内存里留着工具过程、库里只存主干，那么同一会话在"进程没重启"和"进程重启后"表现就不一样——这种不一致会以"重启后模型变笨了"的形式出现，极难排查。
+1. **落库失败不影响答案**。答案已经给了用户，不该因为存储故障把整次响应变成 500；异常通过 `ctx.events.emit("session/persist-error", e)` 留痕。
+2. **每轮直接从库读 `loadQaSync`**。历史上曾维护过一层内存缓存并在落库后裁剪为问答主干，但两份视图必须时刻保持一致；取消常驻缓存后，SQLite 成为唯一事实来源——进程重启前后行为完全一致，不存在「内存有、库里没有」或「重启后表现变了」的问题。
 
 ## 12.6 日志分层
 

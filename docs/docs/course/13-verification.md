@@ -48,20 +48,21 @@ final class AdaptiveLlm implements LlmClient {
 
 ## 13.3 demo 即回归
 
-仓库里没有 JUnit，验证靠 14 个带 `main` 的 demo，每个内含断言：
+仓库里没有 JUnit，验证靠 16 个带 `main` 的 demo（其中 15 个可离线运行，另 `OpenAiAgentDemo` 需要真实 API Key；8 个核心回归 demo 内含 `[PASS]` / `[FAIL]` 断言与非零退出码，其余 7 个为可运行演示程序）：
 
 ```bash
 for d in LifecycleDemo TenantDemo HttpDemo SqliteDemo SseDemo AgentDemo MemoryDemo \
-         AgentHardeningDemo FsAgentDemo SkillAgentDemo AgentServerDemo HttpToolDemo BrowserToolDemo; do
+         AgentHardeningDemo FsAgentDemo SkillAgentDemo ShellDemo AgentServerDemo HttpToolDemo \
+         BrowserToolDemo CdpBrowserToolDemo; do
   java -cp target/cordis-java.jar cordis.demo.$d > /dev/null 2>&1 && echo "$d ok" || echo "$d FAILED"
 done
 ```
 
-`BrowserToolDemo` 需要 node：fat jar 不包含它，先跑一次 `./scripts/install-browser-deps.sh --dist target`。
+`BrowserToolDemo` 需要 node：fat jar 不包含它，先跑一次 `./scripts/install-browser-deps.sh --dist target` 并设置 `PLAYWRIGHT_NODEJS_PATH`（若系统 PATH 里已有 node >= 18 可直接复用）。`CdpBrowserToolDemo` 不需要 node，只要本机有 Chrome / Chromium / Edge。
 
 这个选择有争议，但它的理由成立：
 
-- **输出格式即契约**。`[PASS]` / `[FAIL]` 可以被 shell grep，CI 可以只用几行脚本。
+- **输出格式即契约**。回归 demo 的 `[PASS]` / `[FAIL]` 与退出码可以被 shell 直接校验，CI 可以只用几行脚本。
 - **零依赖**。不需要 surefire、不需要 JUnit，打一次 fat jar 之后就能跑。
 - **可读性**。一个 demo 就是一个完整的使用示例，比单测更适合教学。
 
@@ -76,8 +77,10 @@ done
 | `AgentDemo` | loop、工具热插拔、取消、流式聚合 |
 | `AgentHardeningDemo` | 工具异常回填、轮次事务、残缺配对自修复 |
 | `MemoryDemo` | 落库、重装后历史仍在、`tool_calls` 往返无损 |
+| `ShellDemo` | argv 不经 shell、禁内联代码、沙箱、环境清洗、超时杀进程树、输出截断 |
+| `AgentServerDemo` | `/health`、HTTP/浏览器/命令执行/人审装配与策略、流式与三会话并发隔离 |
 | `HttpToolDemo` | 白名单、重定向逐跳、截断、二进制 |
-| `BrowserToolDemo` | open→ref→type→click 闭环、`file://` 拒绝 |
+| `BrowserToolDemo` / `CdpBrowserToolDemo` | Playwright 与纯 CDP 双引擎的 open→ref→type→click 闭环、`file://` 与白名单拒绝 |
 
 ## 13.4 从零实现的顺序
 
@@ -108,7 +111,6 @@ done
 | 限制 | 影响 | 如果要解决 |
 |---|---|---|
 | 取消粒度是轮 | "停止"按钮最多多等一次模型往返 | 流式读循环里检查取消标志 |
-| 同会话并发 `send` 未串行 | 语义可能交错（`seq` 不会重） | 按 sessionId 加锁，或做 mailbox |
 | skill 变更需重装插件 | 没有文件监听 | 加 WatchService，变更触发 reload |
 | 提示注入无防护 | 恶意网页可以试图操纵模型 | 权限最小化（当前是唯一的缓解） |
 | 浏览器只校验 main frame | 子请求不经过白名单 | 无法彻底解决，靠站点白名单 |
@@ -123,11 +125,11 @@ done
 
 **一、把 system 组装成中间件链。** 当前 `SystemProvider` 是个函数，加上 waterfall 事件，就能让技能、安全、风格各自追加一段，互不知道对方存在。改动小，扩展性提升明显。
 
-**二、会话级 mailbox。** 解决同会话并发交错，同时为"打断当前 run、插入新指令"打基础。
+**二、会话级 mailbox。** 当前 `SessionService` 已通过按会话加锁解决了同会话并发交错；进一步做成 mailbox，才能支持「打断当前 run、插入新指令」这类更灵活的交互。
 
 **三、工具结果的分级截断。** 现在 `http_get` 是硬截断 64KB。更好的做法是"摘要 + 原文落盘 + 按需续读"，和 skill 的窗口模式一致。
 
-**四、审批的异步化。** 现在 `ApprovalGate` 是同步布尔值。真实场景需要"挂起这次调用，等人点确认，超时拒绝"。
+**四、审批能力统一与审计化。** 命令执行（`--exec-approve`）已经通过 `ApprovalBoard` 实现了「挂起调用、人工点确认、超时自动拒绝」；文件写入的 `ApprovalGate` 仍只是同步布尔值，后续可统一到同一套异步审批与审计日志上。
 
 **五、观测。** 把 `HistoryStats` 扩成完整的 trace：每轮耗时、每次工具成功率、每类 token 消耗。agent 的可运维性全靠这个。
 
@@ -136,7 +138,7 @@ done
 写到最后一章，把能带走的东西压缩成三句话：
 
 **第一句：agent 的复杂度不在模型，在周边。**
-一个二十行的 loop 就能跑起来，但要让它跑一个月不出事，需要生命周期、线程模型、持久化、预算、权限五套东西。这个仓库 1.5 万行里，真正属于"agent"的不到 1500 行。
+一个二十行的 loop 就能跑起来，但要让它跑一个月不出事，需要生命周期、线程模型、持久化、预算、权限五套东西。这个仓库约 2.3 万行源码里，顶层 `cordis.agent` 编排代码只有约 2300 行。
 
 **第二句：所有设计都在回答同一个问题——"下一轮请求里，什么是真正有用的"。**
 工具快照是为了让模型看到当下的能力；`qa` 主干是为了不带无关的过程；窗口读是为了不为不需要的正文付费；默认不装工具是为了省掉没用的声明。想清楚这一点，很多取舍就自然了。

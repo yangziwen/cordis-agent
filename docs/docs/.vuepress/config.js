@@ -8,7 +8,7 @@ module.exports = {
     description: '从 0 构建一个 Agent：以 cordis-java 为标本，讲清楚一个可长期运行的 agent 到底由哪些零件构成',
     base: '/cordis-java/',
     head: [
-        // 站点图标与触屏图标：由 logo.svg 渲染为 512×512 PNG
+        // 站点图标与触屏图标：由 logo.svg 渲染为 1024×1024 PNG
         // 路径不要手写 base 前缀，VuePress 会自动拼接
         ['link', { rel: 'icon', type: 'image/png', href: '/logo.png' }],
         ['link', { rel: 'apple-touch-icon', href: '/logo.png' }],

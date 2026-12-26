@@ -16,8 +16,12 @@
 #     -e CORDIS_JAVA_BASE_URL=https://api.openai.com/v1 \
 #     -v "$PWD/agent-ws:/data" cordis-java:cdp-bundled
 #
-#   上面是安全默认（--enable-cdp 但没有 --allow-host → 所有导航都被拒）。
-#   要放行主机/出网，在镜像名后完整追加参数（会覆盖默认 CMD）：
+#   无额外参数时的默认 ENTRYPOINT 已内置开发/演示参数：
+#     server --port 8787 --root /data --bind 0.0.0.0 --enable-cdp
+#            --allow-host '*' --enable-http --model deepseek-flash
+#            --exec-approve --allow-exec python3 --allow-write
+#   注意：默认放行全域名/HTTP/写入/python3（需人审）并指定了 --model deepseek-flash。
+#   要收紧权限、关闭工具或切换模型，在镜像名后完整追加参数（会覆盖默认参数分支）：
 #   docker run --rm -p 8787:8787 -e CORDIS_JAVA_APP_ID=... -e CORDIS_JAVA_BASE_URL=... \
 #     -v "$PWD/agent-ws:/data" cordis-java:cdp-bundled \
 #       server --port 8787 --root /data --bind 0.0.0.0 \

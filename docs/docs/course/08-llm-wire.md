@@ -91,14 +91,15 @@ if (slot.name == null) {
 
 ```java
 private void requireParsable(ToolCall call) { ... }   // 参数是不是完整 JSON
-private static void requireFinishReason(String fr) {  // 输出是不是被截断
-    if ("length".equals(fr)) throw new IOException("output truncated");
+private static void requireFinishReason(String fr) {  // 输出是不是被截断或拦截
+    if ("length".equals(fr))         throw new IOException("llm output truncated: finish_reason=length");
+    if ("content_filter".equals(fr)) throw new IOException("llm output blocked by content filter");
 }
 ```
 
 第一道解决"聚合器看不出参数只到一半"的问题——拼接完的字符串可能是 `{"path":`，只有解析一遍才知道。
 
-第二道解决一个非常隐蔽的现象：**输出被 `max_tokens` 截断时，网关仍然返回 200，只是 `finish_reason` 变成 `length`**。忽略它，你就会把半截答案当终答交给用户。实测里有些模型在这种情况下 `content` 是空的——用户看到的是"agent 什么都没说"，而不是"输出超长"。
+第二道解决两个隐蔽现象：**输出被 `max_tokens` 截断或被内容安全策略拦截时，网关仍可能返回 200，只是 `finish_reason` 变成 `length` 或 `content_filter`**。忽略它，你就会把半截或被拦截的空内容当终答交给用户。实测里有些模型在这种情况下 `content` 是空的——用户看到的是"agent 什么都没说"，而不是"输出超长"。
 
 原则：**所有校验在交付前做完，让错误发生在适配层**。loop 收到的 `LlmReply` 一定是自洽的。
 

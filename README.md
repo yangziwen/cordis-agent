@@ -966,7 +966,32 @@ java -Dorg.slf4j.simpleLogger.showDateTime=true \
 
 ## 验证与回归
 
-全部 demo 均由 `main` 方法与断言构成，不依赖测试框架：
+### 单元测试（JUnit 4）
+
+核心模块已补齐离线、确定性的 JUnit 4 单元测试（12 个测试类、38 条用例，不依赖外网、浏览器或真实 API Key，`test` scope 不进入 fat jar）：
+
+```bash
+mvn test
+```
+
+| 测试类 | 覆盖模块与要点 |
+|---|---|
+| `CoreLifecycleTest` | `cordis.core`：依赖驱动挂载/级联卸载/恢复、effect 逆序回收、`isolate` 多租户隔离、`Promise`/`Deferred` 组合子与主循环 `join` 防死锁、`EventsService` 派发 |
+| `FileSystemServiceTest` | `cordis.fs`：词法与符号链接沙箱、按行读取、二进制拒读、默认拒绝审批、`edit` 唯一匹配、禁止删非空目录/根、`grep` |
+| `HttpCoreTest` | `cordis.http`：`HttpAccessPolicy` 精确/通配/端口/协议白名单、`SseParser` 多行拼接/注释忽略/`flush` |
+| `HttpCallerTest` | `cordis.agent.http`：GET/POST 回显、302 重定向逐跳白名单校验（防内网绕过）、重定向次数上限、大响应截断与二进制标记 |
+| `SkillServiceTest` | `cordis.skill`：目录扫描、元数据退化、`systemSection` 清单、字节窗口续读、未知技能提示 |
+| `ShellPolicyAndServiceTest` | `cordis.shell`：`CommandPolicy` 白名单、工作区脚本沙箱、禁 `-c` 内联、环境变量清洗、超时控制、`ApprovalBoard` 允许/拒绝/超时/关闭唤醒 |
+| `SqliteServiceTest` | `cordis.sqlite`：两段式异步初始化、参数化查询、事务提交与异常回滚 |
+| `OpenAiLlmClientTest` | `cordis.agent.llm`：流式 `delta` 透传与 `tool_calls` 分片聚合、缺 `[DONE]` `flush`、非流式解析、`length`/`content_filter`/200 流内 error/半截 JSON 参数/缺 `id` 拦截 |
+| `AgentCoreTest` | `cordis.agent`：`ToolCallAggregator` 乱序分片聚合、`ToolCallCodec` 编解码、`ToolError` JSON 转义、`ToolService` 热插拔、`AgentService` 并发工具/流式 `delta`/异常回填/`maxSteps` 强制收尾/轮间取消 |
+| `MemoryAndCompactionTest` | `cordis.agent`：`CompactionPolicy` 阈值与校验、`MemoryService` `qa` 主干分离与尾部自修复、`SessionService` 同会话串行与跨会话并发、`ContextCompactor` 滚动压缩与失败降级 |
+| `KitAndToolAdaptersTest` | `cordis.agent.kit` / 工具适配：`AgentKitPlugin` 级联装配卸载、`HttpKitPlugin`/`ShellKitPlugin` 按 policy 空转与挂载、`run_script` 拒绝转 JSON、`use_skill` 窗口续读与自纠错 |
+| `AgentServerConfigTest` | `cordis.app`：`AgentServer.Config.parse` 全参数解析与互斥校验、`defaultExternalMemoryPath` 路径确定性与清洗 |
+
+### 端到端 Demo 回归
+
+16 个带 `main` 的可执行 demo 覆盖 HTTP / 浏览器 / `AgentServer` 等端到端装配场景：
 
 ```bash
 for d in LifecycleDemo TenantDemo HttpDemo SqliteDemo SseDemo AgentDemo MemoryDemo \
@@ -1008,7 +1033,6 @@ done
 - **浏览器反爬为客观限制**：百度 `/s?wd=` 会返回安全验证页或导航超时，搜狗可正常使用。结构化数据（如天气）应使用官方 API，浏览器仅用于必须执行 JS 的页面。
 - **Playwright 体积**：`driver-bundle` 218MB，不应打包进 fat jar；生产镜像建议预装浏览器并设置 `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1`。不想带 node / Playwright 时改用 `--enable-cdp`：只需要镜像里有一个 Chrome / Chromium。
 - **CDP 引擎的边界**：仅 Chromium 内核、无自动等待重试、跨进程 iframe 取不到；两套同开默认走 Playwright，需要「少一个 node 运行时」时才切到 `cdp_*`。
-- **未集成 JUnit**：验证依赖 demo 内断言，无 CI 集成；如需可在 pom 中引入 surefire 与 JUnit 4。
 
 ---
 
@@ -1046,5 +1070,6 @@ src/main/java/cordis/
 | `slf4j-api` | 2.0.17 | 日志门面，2.x 基线 Java 8；框架仅依赖 API，不绑定实现 |
 | `slf4j-simple` | 2.0.17 | `runtime` scope 的便捷 binding（输出至 stderr），供 demo 与 AgentServer 直接运行；作为库引入时应替换为自有实现 |
 | `marked` | 18.0.5（前端，vendored） | 网页控制台的 markdown 渲染；UMD 单文件 42KB，进 `src/main/resources/web/vendor/`、由 `/vendor/` 路由供出，不走 CDN（本地/离线可用） |
+| `junit` | 4.13.2（`test` scope） | 核心模块单元测试（配合 `maven-surefire-plugin` 3.2.5），仅测试期生效，不进入发布 jar |
 
 内核除了 `slf4j-api` 不依赖任何第三方库：`cordis.core` 其余只用 JDK 的 `java.util.concurrent` 与函数式接口。

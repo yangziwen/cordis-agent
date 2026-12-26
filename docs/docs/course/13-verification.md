@@ -47,11 +47,18 @@ final class AdaptiveLlm implements LlmClient {
 
 关键认知：**这些行为 100% 由框架决定，与模型质量无关**。把它们验证扎实，接真实模型时剩下的问题就只有「模型选得好不好」，而不是「框架是不是坏了」。
 
-## 13.3 demo 即回归
+## 13.3 单元测试与 demo 回归
 
-仓库里没有 JUnit，验证靠 16 个带 `main` 的 demo（其中 15 个可离线运行，另 `OpenAiAgentDemo` 需要真实 API Key；8 个核心回归 demo 内含 `[PASS]` / `[FAIL]` 断言与非零退出码，其余 7 个为可运行演示程序）：
+验证分两层互补：
+
+- **核心模块单元测试（`mvn test`）**：基于 JUnit 4 + Surefire，覆盖内核、能力层、模型 wire、HTTP 安全、Kit 套装、记忆压缩与 CLI 参数解析共 12 个测试套件（38 条用例，无外网/浏览器依赖，秒级跑完），负责日常重构与 IDE / CI 快速回归；
+- **端到端 demo 回归**：16 个带 `main` 的可执行 demo（其中 15 个可离线运行，另 `OpenAiAgentDemo` 需要真实 API Key；8 个核心回归 demo 内含 `[PASS]` / `[FAIL]` 断言与非零退出码），负责覆盖 `AgentServer`、Playwright / CDP 浏览器与多会话并发等端到端装配场景，同时兼作教学示例代码：
 
 ```bash
+# 快速核心单测
+mvn test
+
+# 端到端 demo 批量回归
 for d in LifecycleDemo TenantDemo HttpDemo SqliteDemo SseDemo AgentDemo MemoryDemo \
          AgentHardeningDemo FsAgentDemo SkillAgentDemo ShellDemo AgentServerDemo HttpToolDemo \
          BrowserToolDemo CdpBrowserToolDemo; do
@@ -61,13 +68,11 @@ done
 
 `BrowserToolDemo` 需要 node：fat jar 不包含它，先跑一次 `./scripts/install-browser-deps.sh --dist target` 并设置 `PLAYWRIGHT_NODEJS_PATH`（若系统 PATH 里已有 node >= 18 可直接复用）。`CdpBrowserToolDemo` 不需要 node，只要本机有 Chrome / Chromium / Edge。
 
-这个选择有争议，但它的理由成立：
+保留这批 demo 而不是全拆成单测，有三条现实理由：
 
-- **输出格式即契约**。回归 demo 的 `[PASS]` / `[FAIL]` 与退出码可以被 shell 直接校验，CI 可以只用几行脚本。
-- **零依赖**。不需要 surefire、不需要 JUnit，打一次 fat jar 之后就能跑。
-- **可读性**。一个 demo 就是一个完整的使用示例，比单测更适合教学。
-
-代价也很明确：**没有 IDE 集成、没有覆盖率、失败不会定位到具体断言**。项目变大之后应该换成真正的测试框架，`pom.xml` 里加 surefire 即可。
+- **输出格式即契约**。回归 demo 的 `[PASS]` / `[FAIL]` 与退出码可以直接被 shell 校验，且能覆盖打包后的 fat jar 本身。
+- **可读性**。一个 demo 就是一个完整的使用示例，比单测更适合对照教程阅读。
+- **分层分工**。单测守核心模块的快速反馈与精确定位，demo 守端到端装配与外部能力集成。
 
 按重要性排序的 demo：
 

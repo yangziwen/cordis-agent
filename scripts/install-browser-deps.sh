@@ -148,15 +148,15 @@ check_chrome()
 PLATFORM=$(detect_platform)
 NODE_BIN=""
 
-echo "安装浏览器依赖（Playwright $PLAYWRIGHT_VERSION / 平台 $PLATFORM）"
-note "目标目录：$DIST"
+echo "安装浏览器依赖（Playwright ${PLAYWRIGHT_VERSION} / 平台 ${PLATFORM}）"
+note "目标目录：${DIST}"
 check_chrome
 
 if NODE_BIN=$(find_system_node)
 then
-    note "node：复用系统已有的 $NODE_BIN（$(node_major "$NODE_BIN").x，未产生任何下载）"
+    note "node：复用系统已有的 ${NODE_BIN}（$(node_major "$NODE_BIN").x，未产生任何下载）"
 else
-    note "node：系统里没有可用的 node（>= $MIN_NODE_MAJOR），改为从 driver-bundle 提取"
+    note "node：系统里没有可用的 node（>= ${MIN_NODE_MAJOR}），改为从 driver-bundle 提取"
     TMP=$(mktemp -d)
     trap 'rm -rf "$TMP"' EXIT
     note "下载 $BUNDLE_URL"
@@ -169,7 +169,7 @@ else
     cp "$TMP/driver/$PLATFORM/node" "$DIST/lib/node"
     chmod +x "$DIST/lib/node"
     NODE_BIN="$DIST/lib/node"
-    note "已落到 $NODE_BIN（$("$NODE_BIN" -v 2>/dev/null || echo 版本未知)）"
+    note "已落到 ${NODE_BIN}（$("$NODE_BIN" -v 2>/dev/null || echo 版本未知)）"
 fi
 
 # 放一份启动包装到目标目录：它运行时自己找 node（lib/node → 系统 node → driver-bundle），
@@ -196,5 +196,5 @@ echo "  java -jar \"$DIST/$JAR_NAME\" server --port 8787 --root ~/agent-ws --all
 if [ ! -f "$DIST/$JAR_NAME" ]
 then
     echo
-    echo "提示：$DIST 下暂时没有 $JAR_NAME（先执行 mvn package -DskipTests），已装好的依赖不会失效。"
+    echo "提示：${DIST} 下暂时没有 ${JAR_NAME}（先执行 mvn package -DskipTests），已装好的依赖不会失效。"
 fi

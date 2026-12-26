@@ -13,7 +13,7 @@
 # ---------- cdp-bundled 运行示例（默认参数已内置） ----------
 #   docker run --rm -p 8787:8787 \
 #     -e CORDIS_JAVA_APP_ID=<api-key> \
-#     -e CORDIS_JAVA_BASE_URL=https://api.openai.com/v1 \
+#     -e CORDIS_JAVA_BASE_URL=https://api.deepseek.com \
 #     -v "$PWD/agent-ws:/data" cordis-java:cdp-bundled
 #
 #   无额外参数时的默认 ENTRYPOINT 已内置开发/演示参数：
@@ -35,7 +35,7 @@
 #       --no-sandbox --disable-dev-shm-usage about:blank
 #
 #   docker run --rm -p 8787:8787 --network cordis \
-#     -e CORDIS_JAVA_APP_ID=<api-key> -e CORDIS_JAVA_BASE_URL=https://api.openai.com/v1 \
+#     -e CORDIS_JAVA_APP_ID=<api-key> -e CORDIS_JAVA_BASE_URL=https://api.deepseek.com \
 #     -e CORDIS_JAVA_CDP_REMOTE=http://browser:9222 \
 #     -v "$PWD/agent-ws:/data" cordis-java:cdp-remote
 #
@@ -47,6 +47,8 @@
 #     --headless=new / --no-sandbox / --disable-dev-shm-usage 由 CdpBrowserService 自己加。
 #   - 工作区默认挂 /data；进程以非 root（uid 10001 cordis）运行，宿主机目录需要该 uid 可写，
 #     或者加 -u "$(id -u):$(id -g)" 以宿主机当前用户运行。
+#   - 会话记忆默认落在容器内 /home/cordis/.cordis/workspaces/...；使用 --rm 重建容器如需保留历史，
+#     可额外挂载 -v "$PWD/cordis-state:/home/cordis/.cordis" 或显式传入 --memory /data/.cordis/memory.db。
 #   - 截图里的中文要字体（只在浏览器侧生效）：cdp-bundled 把 fonts-liberation 换成
 #     fonts-noto-cjk（+~100MB）；cdp-remote 不含字体。
 #   - CDP 端口等于浏览器完全控制权，只应放在内部网络 / localhost，不要映射到宿主机公网。

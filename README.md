@@ -145,7 +145,7 @@ docker build --target cdp-remote -t cordis-java:cdp-remote .
 #          --exec-approve --allow-exec python3 --allow-write
 # 注意：该默认参数放行了全域名/HTTP/写入/python3（需人审）并指定了 --model deepseek-flash
 docker run --rm -p 8787:8787 \
-  -e CORDIS_JAVA_APP_ID=<api-key> -e CORDIS_JAVA_BASE_URL=https://api.openai.com/v1 \
+  -e CORDIS_JAVA_APP_ID=<api-key> -e CORDIS_JAVA_BASE_URL=https://api.deepseek.com \
   -v "$PWD/agent-ws:/data" cordis-java:cdp-bundled
 
 # 生产或收紧权限/更换模型时，在镜像名后完整追加参数（会覆盖默认参数分支）
@@ -635,8 +635,8 @@ root.registry.use(SkillTools.INSTANCE, Maps.of());
 ### 启动
 
 ```bash
-export CORDIS_JAVA_APP_ID=<你的 OpenAI API Key>
-export CORDIS_JAVA_BASE_URL=https://api.openai.com/v1
+export CORDIS_JAVA_APP_ID=<你的 API Key>
+export CORDIS_JAVA_BASE_URL=https://api.deepseek.com   # 可选，默认 https://api.deepseek.com（任意 OpenAI 兼容网关均可）
 ./scripts/run-agent.sh server [选项]        # 等价于 java -jar target/cordis-java.jar server [选项]
 ```
 
@@ -695,7 +695,7 @@ allow-write = true
 debug = false
 ```
 
-> `run-agent.sh` 当前识别的配置键包括：`port`、`bind`、`root`、`memory`、`skills`、`model`、`base-url`、`max-steps`、`max-tokens`、`exec-timeout`、`compact-keep-head`、`compact-keep-tail`、`compact-trigger-turns`、`compact-trigger-chars`、`allow-host`、`enable-http`、`enable-browser`、`browser-channel`、`browser-headful`、`enable-cdp`、`cdp-chrome`、`cdp-remote`、`cdp-headful`、`exec-approve`、`no-compact`、`allow-write`、`debug`；`--allow-exec` 在 `run-agent.sh` 中需经命令行传入（绿色包 `bin/cordis` 则已全部支持）。
+> `run-agent.sh` 与绿色包 `bin/cordis` 均识别以下配置键：`port`、`bind`、`root`、`memory`、`skills`、`model`、`base-url`、`max-steps`、`max-tokens`、`exec-timeout`、`compact-keep-head`、`compact-keep-tail`、`compact-trigger-turns`、`compact-trigger-chars`、`allow-host`、`allow-exec`、`enable-http`、`enable-browser`、`browser-channel`、`browser-headful`、`enable-cdp`、`cdp-chrome`、`cdp-remote`、`cdp-headful`、`exec-approve`、`no-compact`、`allow-write`、`debug`。
 
 ```bash
 ./scripts/run-agent.sh server                      # 全部按文件来
@@ -822,7 +822,7 @@ CLI 完全静默、命令直接执行。
   标题不是另存的字段，而是**该会话第一条用户消息**——SQL 里用相关子查询取 `seq` 最小的 user 行，
   再在 Java 侧压成一行、超过 40 字截断。这样不必新增表结构，也不必在写入路径上维护「标题」这一列，
   代价是列表查询多做一次索引命中。列表在每轮对话结束（收到 `final`）和重置后自动刷新。
-- **中间栏**是对话本身：头部摘要（模型与工具数）、对话流、输入框。工具调用折叠在 `<details>` 里，
+- **中间栏**是对话本身：头部状态摘要（集中展示当前模型、工具数、技能数、写入策略、已启用的浏览器引擎 Playwright/CDP 与模式、HTTP 出网、命令执行/人审、上下文压缩与 debug 状态，鼠标悬停可看包含记忆库路径与完整配置项的详情）、对话流、输入框。工具调用折叠在 `<details>` 里，
   默认只显示工具名；一轮结束的页脚给出停止原因、轮数、工具次数与耗时。
   终答按 markdown 渲染（`marked`，只对「原始 HTML」这一类 token 转义，所以模型输出里的裸 `<script>` /
   `<img onerror>` 只会显示成字面量；不能改成先转义整段源码——那样代码块和行内 `code` 里的 `& <` 会被

@@ -20,6 +20,7 @@ public static ApprovalGate denyAll() { ... }
 |---|---|---|---|
 | 文件写入 | 拒绝一切 | `--allow-write` 或传 `ApprovalGate` | 改坏用户数据 |
 | 文件读取范围 | 工作区沙箱 | `FileSystemPlugin` 的 `root` | 读到系统文件 |
+| 记忆库防误删 | 物理脱离工作区（`~/.cordis/workspaces/...`）+ 写删硬保护 | `--memory` 可自定义位置 | 模型或脚本误删对话历史 |
 | HTTP 出网 | 不装配工具；单独开后仍 deny-all | `--enable-http` + `--allow-host` | 数据外发、探内网 |
 | 浏览器导航 | 不装配工具；装配后仍 deny-all | `--enable-browser` / `--enable-cdp` + `--allow-host` | 同上 + 本机文件 |
 | 浏览本机文件 | 始终拒绝 | 无 | `file://` 读任意文件 |
@@ -73,6 +74,8 @@ public interface ApprovalGate {
 `--allow-write` 是一个便捷开关，等价于 `(ApprovalGate) request -> true`。适合本地开发，不适合生产。
 
 真正生产里的做法是：审批实现里做人工或策略判断——写敏感路径要人来点，写临时目录直接放行。这样"模型想改我的代码"和"模型写了个临时文件"得到不同的处理。
+
+一个具体的纵深防御例子是**记忆库保护**：默认情况下，`AgentServer` 会把 `memory.db` 放在工作区之外的 `~/.cordis/workspaces/<目录名>-<hash>/memory.db`，从物理路径上脱离文件沙箱；而即便用户因老工作区兼容或显式 `--memory` 把记忆库放在工作区内、且同时开了 `--allow-write`，`AgentServer` 仍会在外层再包一层 `protectMemory` 关口，硬拒绝针对当前 `memory.db` 及其 SQLite 附属文件（`-wal` / `-shm` / `-journal`）的一切写、改、删操作。
 
 ## 11.4 上限与原子写
 

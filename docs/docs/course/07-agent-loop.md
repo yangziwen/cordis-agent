@@ -242,7 +242,7 @@ listener.onStep(step, available.size());            // 会话级：本次 run �
 | 适合 | 日志、指标、审计 | UI 实时输出、流式响应 |
 | 监听器抛异常 | 被 `emit` 吞掉并记录 | 被 `guard` 吞掉并记录 |
 
-`step`、`toolResult`、`reply` 三类事件在两处同位置发出（区别在于 `ctx.events.emit` 投递到主循环执行，而 `AgentListener` 在当前 worker 线程上同步直调）；此外 `onToolStart` 与 `onStats` 仅走 `AgentListener`，不发全局事件。
+`step`、`toolResult`、`reply` 三类事件在两处同位置发出（区别在于 `ctx.events.emit` 投递到主循环执行，而 `AgentListener` 在当前 worker 线程上同步直调）；此外 `onDelta`（模型流式文本分片）、`onToolStart`、`onStats` 以及会话层的 `onCompacted`（上下文压缩事件）仅走 `AgentListener`，不发全局事件。
 
 ## 7.10 请求体积观测
 

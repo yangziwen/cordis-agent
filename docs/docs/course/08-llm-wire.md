@@ -4,13 +4,19 @@
 
 ```java
 LlmReply chat(List<LlmMessage> history, List<Tool> tools, String systemPrompt);
+
+// 可选的流式文本透传重载（默认直接委派三参版本，不破坏已有实现）
+default LlmReply chat(List<LlmMessage> history, List<Tool> tools,
+                      String systemPrompt, Consumer<String> onDelta) throws Exception {
+    return chat(history, tools, systemPrompt);
+}
 ```
 
 把它展开成一个契约：
 
-- **我收到**：截至当前的全部消息、本轮可见的工具、本轮的 system 指令；
-- **我返回**：模型这一次的决定——一段文本，或者一组工具调用，或者两者都有；
-- **我不负责**：历史怎么攒、工具怎么执行、失败怎么重试、流式怎么展示。
+- **我收到**：截至当前的全部消息、本轮可见的工具、本轮的 system 指令，以及一个可选的文本分片回调 `onDelta`；
+- **我返回**：模型这一次的完整决定——一段文本，或者一组工具调用，或者两者都有（流式期间每收到一段 `delta.content` 会同步喂给 `onDelta`）；
+- **我不负责**：历史怎么攒、工具怎么执行、失败怎么重试、UI 怎么渲染。
 
 这条边界让上面所有东西都可以替换：换成 OpenAI、Azure、vLLM、Ollama、DeepSeek，只需要换 `baseUrl` / `apiKey` / `model` 三个字符串，`AgentService` 一行不改。
 
@@ -20,7 +26,7 @@ LlmReply chat(List<LlmMessage> history, List<Tool> tools, String systemPrompt);
 
 ```json
 {
-  "model": "gpt-4o",
+  "model": "deepseek-flash",
   "messages": [
     {"role": "system",    "content": "你是一个谨慎的助手..."},
     {"role": "user",      "content": "看一下工作区有哪些文件"},
@@ -61,11 +67,13 @@ flowchart LR
   S["byte stream"] --> P["SseParser<br/>逐行状态机"]
   P --> E["SseEvent(data)"]
   E --> J["JsonNode"]
-  J -->|"delta.content"| C["文本累积"]
+  J -->|"delta.content"| C["文本累积 + 实时 onDelta"]
   J -->|"delta.tool_calls[i]"| A["ToolCallAggregator<br/>按 index 分槽"]
   A -->|"[DONE] 之后"| F["complete()<br/>fail-fast 校验"]
   F --> R["List&lt;ToolCall&gt;"]
 ```
+
+注意两条支路的区别：**文本分片可以直接向外透传**（`onDelta.accept(piece)` → `AgentListener.onDelta` → SSE `delta` 帧），让终端和网页控制台逐字实时输出；而**工具调用分片必须等聚合校验完成**才能交给 loop，绝不能把半截 JSON 提前放出去。
 
 聚合器是一个很小的状态机，三条规则：
 

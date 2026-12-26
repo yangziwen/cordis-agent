@@ -29,15 +29,23 @@ messages(id INTEGER PRIMARY KEY AUTOINCREMENT,
          qa         INTEGER NOT NULL DEFAULT 0,
          created_at INTEGER NOT NULL,
          UNIQUE(session_id, seq))
+
+session_summaries(session_id     TEXT PRIMARY KEY,
+                  summary        TEXT NOT NULL,
+                  head_end_seq   INTEGER NOT NULL,
+                  covered_to_seq INTEGER NOT NULL,
+                  updated_at     INTEGER NOT NULL)
 ```
 
-三个值得解释的字段。
+四个值得解释的设计点。
 
 **`seq` 而不是自增主键做主序。** 全局自增 id 在多会话交织时无法表达"这个会话内的第几条"。
 
 **`tool_calls` 存字符串而不是 JSON 类型。** SQLite 没有 JSON 类型，为一个字段引入 JSON 库不划算。用 `ToolCallCodec` 的转义分隔符格式，够用且零依赖。
 
 **`qa` 是本文最重要的一个 bit。** 下面单独讲。
+
+**`session_summaries` 存滚动压缩摘要。** 当长会话的问答主干继续增长超过阈值时，`ContextCompactor` 会把前 N 轮与最近 M 轮之间的中间段压成一段摘要并记下覆盖的 `seq` 边界，原 `messages` 表保持只增不删（`/history` 仍能看到完整原文），下一轮只需增量合并新滑入中间段的轮次（详见第十章）。
 
 ## 9.3 `seq`：在数据库侧原子分配
 
@@ -169,7 +177,7 @@ private static List<LlmMessage> repairTail(List<LlmMessage> history) {
 ctx.scheduler.offload(() -> {
     gate.lock.lock();                                   // 同一会话串行
     try {
-        List<LlmMessage> history = memory.loadQaSync(sessionId);  // 读主干（工具过程不回灌）
+        List<LlmMessage> history = compactor.prepare(sessionId, listener); // 读主干 + 按需滚动压缩
         int before = history.size();
         AgentResult result;
         try {
@@ -184,6 +192,8 @@ ctx.scheduler.offload(() -> {
     return null;
 });
 ```
+
+这里 `compactor.prepare(...)` 内部仍以 `memory.loadQaSync(sessionId)` 为基础：未达压缩阈值时原样返回问答主干；超过阈值时才把中间段压成摘要写进 `session_summaries` 并通过 `listener.onCompacted(...)` 通知，压缩失败自动降级回未压缩主干，不阻断本轮对话。`/reset` 也会在同一个事务里同时清理 `messages` 与 `session_summaries`。
 
 五个设计点：
 

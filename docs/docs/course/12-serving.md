@@ -64,6 +64,11 @@ if (config.cdpBrowser())         { /* CdpBrowserPlugin + CdpTools */ }
   "sessions": 2,
   "active": 0,
   "debug": false,
+  "compact": "enabled",
+  "compactKeepHead": 3,
+  "compactKeepTail": 10,
+  "compactTriggerTurns": 30,
+  "compactTriggerChars": 150000,
   "write": "denied",
   "http": "disabled",
   "browser": "disabled",
@@ -75,7 +80,7 @@ if (config.cdpBrowser())         { /* CdpBrowserPlugin + CdpTools */ }
 
 为什么 `write`、`http`、`browser`、`exec` 都要出现在健康检查里？因为最危险的状态是"你以为关着，其实开着"。让它在每次探活时都出现在你眼前。
 
-## 12.3 流式：六种帧
+## 12.3 流式：七种帧
 
 ```mermaid
 sequenceDiagram
@@ -84,6 +89,7 @@ sequenceDiagram
   participant A as AgentService
 
   C->>S: POST /chat {stream:true}
+  S-->>C: data: {"type":"compacted","summarizedTurns":18,"beforeChars":162400,"afterChars":31200}
   S-->>C: data: {"type":"step","index":1,"tools":7}
   S-->>C: data: {"type":"delta","text":"我先看一下文件…"}
   S-->>C: data: {"type":"tool_start","name":"read_file","arguments":"..."}
@@ -96,6 +102,7 @@ sequenceDiagram
 
 | 帧 | 时机 | 客户端用途 |
 |---|---|---|
+| `compacted` | 本轮触发上下文压缩时（可选） | 提示已将中间若干轮压成摘要，并给出压缩前后字符数 |
 | `step` | 进入第 n 轮 | 显示"第 n 轮"，并给出当前可见工具数（`index` + `tools`） |
 | `delta` | 模型流式吐出文本分片 | 实时增量打印/渲染（若随后紧跟 `tool_start`，则将本轮前置文本归入过程区） |
 | `tool_start` | 发出工具调用前 | 显示"正在调用…"及参数摘要（`name` + `arguments`） |

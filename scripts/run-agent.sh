@@ -28,9 +28,10 @@
 # 键名就是命令行参数去掉 -- 的部分；布尔项写 true/false，false 等同于不传：
 #   port = 8787
 #   bind = 127.0.0.1
-#   root = ~/agent-ws                # 仅 root / skills 会展开开头的 ~
+#   root = ~/agent-ws                # root / memory / skills 会展开开头的 ~
+#   memory = ~/.cordis/memory.db     # 不设则按工作区隔离在 ~/.cordis/workspaces/<目录>-<hash>/memory.db
 #   model = deepseek-flash
-#   base-url = http://127.0.0.1:8900/v1
+#   base-url = https://api.deepseek.com
 #   allow-host = *.corp.com, api.example.com    # 可逗号分隔，也可写成多行；http 与浏览器共用的白名单
 #   enable-http = true                          # 装配 http 工具（不写则不装配；单独写=全拒，配 allow-host 放行）
 #   enable-browser = true
@@ -95,7 +96,7 @@ expand_home()
     esac
 }
 
-[ -f "$JAR" ] || fail "找不到 $JAR。先执行 mvn package -DskipTests，或用 CORDIS_JAR 指定路径"
+[ -f "$JAR" ] || fail "找不到 ${JAR}。先执行 mvn package -DskipTests，或用 CORDIS_JAR 指定路径"
 
 # ---------- 参数分拣：--config / --no-config 由脚本消费，其余原样传给 Java ----------
 
@@ -155,7 +156,7 @@ load_config()
         key=$(trim "${line%%=*}")
         value=$(trim "${line#*=}")
         case $key in
-            port|bind|model|base-url|max-steps|max-sessions|max-tokens|exec-timeout|compact-keep-head|compact-keep-tail|compact-trigger-turns|compact-trigger-chars)
+            port|bind|model|base-url|max-steps|max-tokens|exec-timeout|compact-keep-head|compact-keep-tail|compact-trigger-turns|compact-trigger-chars)
                 CONFIG_ARGS+=("--$key" "$value")
                 ;;
             root|memory|skills)
@@ -183,17 +184,26 @@ load_config()
                 done
                 set +f
                 ;;
+            allow-exec)
+                hosts=${value//,/ }
+                set -f
+                for host in $hosts
+                do
+                    CONFIG_ARGS+=("--allow-exec" "$host")
+                done
+                set +f
+                ;;
             allow-write|debug|enable-http|enable-browser|browser-headful|enable-cdp|cdp-headful|exec-approve|no-compact)
                 if is_true "$value"
                 then
                     CONFIG_ARGS+=("--$key")
                 elif ! is_false "$value"
                 then
-                    note "配置第 $number 行 $key 的值「$value」不是布尔量，已按 false 处理"
+                    note "配置第 ${number} 行 ${key} 的值「${value}」不是布尔量，已按 false 处理"
                 fi
                 ;;
             *)
-                note "配置第 $number 行是未知配置项「$key」，已忽略"
+                note "配置第 ${number} 行是未知配置项「${key}」，已忽略"
                 ;;
         esac
     done < "$file"
@@ -250,7 +260,7 @@ fi
 
 if [ -n "$CONFIG_USED" ] && [ -n "${CORDIS_VERBOSE:-}" ]
 then
-    note "配置：$CONFIG_USED（${#CONFIG_ARGS[@]} 个参数，命令行参数优先）"
+    note "配置：${CONFIG_USED}（${#CONFIG_ARGS[@]} 个参数，命令行参数优先）"
 fi
 
 # ---------- node 探测 ----------
@@ -292,7 +302,7 @@ then
     export PLAYWRIGHT_NODEJS_PATH="$NODE"
     if [ -n "${CORDIS_VERBOSE:-}" ]
     then
-        note "node: $NODE（$(node_major "$NODE").x）"
+        note "node: ${NODE}（$(node_major "$NODE").x）"
     fi
     exec java ${JAVA_OPTS:-} -jar "$JAR" ${RUN_ARGS[@]+"${RUN_ARGS[@]}"}
 fi
@@ -305,4 +315,4 @@ then
     exec java ${JAVA_OPTS:-} -cp "$JAR:$BUNDLE" cordis.app.Launcher ${RUN_ARGS[@]+"${RUN_ARGS[@]}"}
 fi
 
-fail "没有找到 Playwright 驱动需要的 node（>= $MIN_NODE_MAJOR）。先执行 scripts/install-browser-deps.sh --dist \"$HERE\" 安装"
+fail "没有找到 Playwright 驱动需要的 node（>= ${MIN_NODE_MAJOR}）。先执行 scripts/install-browser-deps.sh --dist \"$HERE\" 安装"

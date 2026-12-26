@@ -175,23 +175,57 @@ Agent 侧加 `--cdp-remote http://browser:9222`（`cdp-remote` 镜像默认已�
 如需分发给未安装 Java 环境的机器，可用 [scripts/build-dist.sh](scripts/build-dist.sh) 通过 JDK 17+ 的 `jlink` 裁剪出最小运行时（不含 `java.desktop` 等冗余模块），与 `cordis-java.jar` 和统一入口 `bin/cordis` 打成一个目录及 `.tar.gz` 压缩包（macOS arm64 约 57MB / 压缩后 43MB）：
 
 ```bash
-# 自动探测本机 JDK 17+（支持 SDKMAN / JAVA_HOME / --jdk 指定），无需切换默认 Java 8
-./scripts/build-dist.sh
-# 若已完成 mvn package，可跳过编译直接裁剪：
-./scripts/build-dist.sh --skip-build
+# 查看各目标平台在本机的就绪状态
+./scripts/build-dist.sh --list-targets
+
+# 按目标平台打包（不传 --target 默认当前本机平台；无需切换默认 Java 8）
+./scripts/build-dist.sh --target mac-arm       # macOS Apple Silicon → .tar.gz（bin/cordis）
+./scripts/build-dist.sh --target mac-intel     # macOS Intel        → .tar.gz（bin/cordis）
+./scripts/build-dist.sh --target windows       # Windows x64        → .zip（bin/cordis.bat）
+./scripts/build-dist.sh --target linux-x64     # Linux x64          → .tar.gz（bin/cordis）
+
+# 离线构建或跳过编译直接裁剪：
+./scripts/build-dist.sh --target mac-intel --skip-build
+./scripts/build-dist.sh --target windows --skip-build --target-jdk ~/.cordis/jdks/windows-x64
 ```
 
-产物位于 `dist/cordis-java-<version>-<os>-<arch>/` 与同名 `.tar.gz`，解压即可运行（目标机器无需安装 Java）：
+产物位于 `dist/cordis-java-<version>-<os>-<arch>/` 与同名压缩包（macOS/Linux 为 `.tar.gz`，Windows 为 `.zip`）。拷到目标机器后解压即可启动（目标机无需安装 Java）：
 
 ```bash
-./bin/cordis --version
+# macOS / Linux
+tar -xzf cordis-java-<version>-<os>-<arch>.tar.gz
+cd cordis-java-<version>-<os>-<arch>
+
+# 1. 设置凭证（CORDIS_JAVA_APP_ID 必填；base-url 与 model 已有默认值，按需覆盖）
+export CORDIS_JAVA_APP_ID=<你的 API Key>
+# export CORDIS_JAVA_BASE_URL=https://api.deepseek.com   # 可选，默认值
+# export CORDIS_JAVA_MODEL=deepseek-flash                # 可选，默认值
+
+# 2. 直接传参启动服务（或打开 http://127.0.0.1:8787/ 访问网页控制台）
 ./bin/cordis server --port 8787 --root ~/agent-ws --enable-cdp --allow-host '*'
+
+# 也可以把常用参数写进同目录 cordis.config，之后一句启动：
+cp cordis.config.example cordis.config   # 按需修改
+./bin/cordis server                      # 支持 --config <file> / --no-config；命令行参数优先
+
+# 3. 另开终端启动命令行客户端，或查看版本/内置运行时信息
 ./bin/cordis cli
+./bin/cordis --version
 ```
 
-- `bin/cordis` 始终使用随包附带的 `runtime/bin/java`，支持软链到 `/usr/local/bin/cordis` 全局调用，也支持同目录或当前目录的 `cordis.config`（内置 `cordis.config.example`）。
-- 仅在显式开启 `--enable-browser`（Playwright）时才检查 `node`；默认及 `--enable-cdp`（纯 CDP，复用本机 Chrome）均不要求目标机器装 `node`。
-- `jlink` 产出的是当前构建机同操作系统与架构的运行时（例如 macOS arm64 机器产出 `macos-arm64`）。
+Windows 解压 `.zip` 后使用 PowerShell 启动：
+
+```powershell
+$env:CORDIS_JAVA_APP_ID = "<你的 API Key>"
+.\bin\cordis.bat server --enable-cdp --allow-host '*' --allow-write --enable-http
+# 或将 cordis.config.example 复制为 cordis.config 后直接：
+.\bin\cordis.bat server
+```
+
+- **全局命令**：macOS / Linux 支持软链调用，如 `ln -s "$(pwd)/bin/cordis" /usr/local/bin/cordis`，之后在任意目录直接执行 `cordis server` / `cordis cli`。
+- **与 `run-agent.sh` 的区别**：`bin/cordis` 始终使用随包附带的 `runtime/bin/java`，并且**仅在显式开启 `--enable-browser`（Playwright）时才检查 `node`**；默认及 `--enable-cdp`（纯 CDP，复用本机 Chrome / Edge）均不要求目标机器装 `node`。
+- **完整配置键**：绿色包内 `cordis.config` 支持 `AgentServer` 全部常用选项（包括 `max-tokens`、`allow-exec`、`exec-timeout`、`exec-approve` 等），`allow-host = *` 已做防通配符展开处理。
+- **跨平台环境准备**：在 macOS 上打 `mac-intel` 可直接复用本机 x86_64 Mac JDK（SDKMAN 将 `~/.sdkman/etc/config` 中的 `sdkman_rosetta2_compatible=true` 后可拉取）；打 `windows` / `linux` 需准备一份与本机 `jlink` 同版本的目标平台 JDK（含 `jmods/`）放到 `~/.cordis/jdks/<target>` 或经 `--target-jdk` 传入——若本机缺少对应环境，直接运行 `--target <平台>` 脚本会自动打印可复制的下载与准备命令。
 
 ---
 

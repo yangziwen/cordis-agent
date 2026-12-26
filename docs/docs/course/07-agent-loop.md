@@ -2,7 +2,7 @@
 
 ## 7.1 一个 for 循环，四条纪律
 
-上一章之前的铺垫到这里全部汇合：内核提供生命周期，线程模型提供并发，工具提供"真的能做"。循环本身反而最短。
+上一章之前的铺垫到这里全部汇合：内核提供生命周期，线程模型提供并发，工具提供「真的能做」。循环本身反而最短。
 
 ```java
 history.add(LlmMessage.user(input));
@@ -70,7 +70,7 @@ List<Tool> available = tools.snapshot();
 
 为什么不是每次 `dispatch` 都去 `tools` 里查？
 
-因为**同一轮的工具调用必须面对同一个现实**。如果快照在轮中变化，"模型看到 5 个工具、实际执行时只剩 3 个"就会发生，而模型对此一无所知，只会觉得"这个工具怎么坏了"。
+因为**同一轮的工具调用必须面对同一个现实**。如果快照在轮中变化，「模型看到 5 个工具、实际执行时只剩 3 个」就会发生，而模型对此一无所知，只会觉得「这个工具怎么坏了」。
 
 在这个快照语义下，`dispatch` 只在本轮拍好的不可变 `available` 列表里查找工具：快照之后才被 `dispose` 的工具本轮仍会按快照执行完，从下一轮起才会消失；而如果模型调用了本轮快照里本就不存在的工具（例如上一轮已被卸载、模型凭历史继续请求，或编造了名字），则回填：
 
@@ -114,7 +114,7 @@ final SystemProvider system = () -> {
 
 ## 7.5 纪律三：同一轮的工具并发执行
 
-模型一次请求多个工具是很常见的（"同时看看这两个文件"）。串行执行会把 N 个往返串成 N 倍延迟。
+模型一次请求多个工具是很常见的（「同时看看这两个文件」）。串行执行会把 N 个往返串成 N 倍延迟。
 
 ```java
 List<Future<String>> futures = new ArrayList<>();
@@ -125,7 +125,7 @@ for (ToolCall request : requests) {
 
 用 `AgentService` **自带的** `toolPool`，不是 `scheduler.offload`——理由在第三章：loop 自己已经占了一个 worker，从 worker 再往同一个池提交并阻塞等待，池子满时会自锁。
 
-并发带来的新问题：工具之间可能互相干扰（同时写同一个文件、同时用一个非线程安全的连接）。这一点框架不管，**由工具实现自己负责**：`Tool.run` 的契约里写的是"单次 run 内部的并发由工具自己处理"。
+并发带来的新问题：工具之间可能互相干扰（同时写同一个文件、同时用一个非线程安全的连接）。这一点框架不管，**由工具实现自己负责**：`Tool.run` 的契约里写的是「单次 run 内部的并发由工具自己处理」。
 
 ## 7.6 纪律四：结果按请求顺序回填
 
@@ -154,7 +154,7 @@ if (call.id == null || call.id.isEmpty()) {
 
 这个数字不是随手定的：一次「清单 → 读正文 → 读资源 → 改 → 复读」的完整任务，8 轮往往在第一遍修改前就打满；32 轮足够覆盖这类多段往返，又能在一个模型陷入死循环时及时止损。代价要诚实说出来：极端情况下一次对话就是 33 次模型调用（32 轮 + 1 次强制收尾），token 成本随之上浮。
 
-但"打满"不等于"失败"，处理方式值得说清楚。
+但「打满」不等于「失败」，处理方式值得说清楚。
 
 错误做法有两个：
 
@@ -212,7 +212,7 @@ stateDiagram-v2
 
 注意取消检查只在**每轮循环开头（`llm.chat` 之前）**以及**打满 `maxSteps` 进入强制收尾之前**各做一次——`llm.chat` 返回与 `dispatchAll` 执行工具之间不中断，确保历史始终停在 `tool_calls` 与 `tool` 结果配对完整的位置。
 
-这是刻意的取舍：真正的毫秒级取消需要流式读循环配合（在 `readUtf8Line` 里判标志），复杂度大幅上升，收益有限。当前语义足够"用户点停止"这个场景——最多多等一次模型往返。HTTP 层的 `POST /stop` 就是这层封装：置标志、立刻返回，收尾归那条 `/chat` 连接（它以 `stopReason:CANCELLED` 收尾）。
+这是刻意的取舍：真正的毫秒级取消需要流式读循环配合（在 `readUtf8Line` 里判标志），复杂度大幅上升，收益有限。当前语义足够「用户点停止」这个场景——最多多等一次模型往返。HTTP 层的 `POST /stop` 就是这层封装：置标志、立刻返回，收尾归那条 `/chat` 连接（它以 `stopReason:CANCELLED` 收尾）。
 
 但 `dispose` 有一个坑：**completion 立刻失败，loop 却还没停**。`dispose` 把 completion 打失败的同时，worker 可能还在收尾当前这次模型调用——此时去碰 `history`（落库、裁剪）就是与它并发写同一个列表。所以 `AgentCall` 另有一个 `finished()`：worker 真正退出时才结算。要接着动历史的调用方先等它：
 
@@ -227,43 +227,33 @@ result = new AgentResult("", StopReason.CANCELLED, steps, toolCalls);
 
 ## 7.9 两条通知通道
 
-```java
-ctx.events.emit(EVT_STEP, step, available.size());  // 全局：日志、监控
-listener.onStep(step, available.size());            // 会话级：本次 run 的调用方
-```
+如第四章 4.6 所述，loop 把「广播给全进程的监控」和「只推给本次调用方的实时流」拆成两条通道：
 
-第三章、第四章都提过，这里给出完整对照：
+- **全局事件 `ctx.events`**：投递到主循环执行，不带 session id，只发 `step`、`toolResult`、`reply` 三类；
+- **会话级监听器 `AgentListener`**：每次 `run` 独立实例，在当前 worker 线程上同步直调，除上述三类外，额外承接 `onDelta`（模型流式文本分片）、`onToolStart`、`onStats`（请求体积观测）以及会话层的 `onCompacted`（上下文压缩事件）。
 
-| | 全局事件 | 会话监听器 |
-|---|---|---|
-| 归属 | `ctx.events`，全进程 | 每次 `run` 一个实例 |
-| 标识 | 不带 session id | 天然属于本次调用 |
-| 并发 | 多会话事件混在一起 | 各推各的 SSE，真并发 |
-| 适合 | 日志、指标、审计 | UI 实时输出、流式响应 |
-| 监听器抛异常 | 被 `emit` 吞掉并记录 | 被 `guard` 吞掉并记录 |
-
-`step`、`toolResult`、`reply` 三类事件在两处同位置发出（区别在于 `ctx.events.emit` 投递到主循环执行，而 `AgentListener` 在当前 worker 线程上同步直调）；此外 `onDelta`（模型流式文本分片）、`onToolStart`、`onStats` 以及会话层的 `onCompacted`（上下文压缩事件）仅走 `AgentListener`，不发全局事件。
+两条通道里的监听器异常都会被吞掉并记 WARN，不中断主循环。
 
 ## 7.10 请求体积观测
 
-长会话最容易出的问题不是答错，是**越跑越慢越贵**。所以 loop 里埋了一个可选的观测点：
+为了及时发现「某一轮工具返回把上下文突然撑爆」，loop 在每次 `llm.chat` 前埋了一个按 role 分桶统计字符数的钩子（`HistoryStats`），通过 `listener.onStats(...)` 吐出。开启 `--debug` 后会随 SSE 推出 `stats` 帧并在 `final` 里给出逐轮增长曲线——具体如何用这条曲线诊断预算问题，见第十章 10.7。
 
-```java
-if (stats) {
-    listener.onStats(step, measure(history, systemPrompt));
-}
+## 7.11 最小验证
+
+```bash
+java -cp target/cordis-java.jar cordis.demo.AgentDemo
+java -cp target/cordis-java.jar cordis.demo.AgentHardeningDemo
 ```
 
-`HistoryStats` 按 role 分桶累加字符数（system / user / assistant / tool），给出一条"每轮请求有多大"的曲线。`AgentServer --debug` 会把它推成 SSE 的 `stats` 帧，`final` 帧里还带 `requestCharsByStep`。
+- `AgentDemo`：离线验证多轮工具调用、并发执行、热插拔、取消与流式分片聚合；
+- `AgentHardeningDemo`：验证工具抛异常时仍回填合法 JSON、打满轮数强制收尾与持久化一致性（对应源码：`cordis.agent.AgentService`）。
 
-这不是调试工具，是**运营工具**：看到曲线在第 6 轮突然跳 10 万字符，就知道那个工具返回的东西太肥了。（第十章展开。）
-
-## 7.11 代价
+## 7.12 代价
 
 - **一轮至少两次网络往返**（模型 + 工具 + 模型），latency 上限被钉住。
-- **历史只增不减**，成本随轮次线性上涨。省钱需要主动设计（第九章的 qa 主干、第十章的各种截断）。
+- **历史只增不减**，成本随轮次线性上涨。省钱需要主动设计（第九章的 `qa` 主干、第十章的滚动压缩与截断）。
 - **工具并发引入了新的不确定性**。同一个文件被两个工具同时写，结果取决于调度顺序。
-- **强制收尾的质量取决于模型**。有些模型在"无工具可调"时会给出一段含糊的总结，比报错更让人困惑。
+- **强制收尾的质量取决于模型**。有些模型在「无工具可调」时会给出一段含糊的总结，比报错更让人困惑。
 
 ---
 

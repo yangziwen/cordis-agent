@@ -2,7 +2,7 @@
 
 ## 12.1 装配：把零件装成一个进程
 
-到这一章，所有零件都有了。剩下的事是决定"装哪些、什么顺序、以什么形式暴露出去"。
+到这一章，所有零件都有了。剩下的事是决定「装哪些、什么顺序、以什么形式暴露出去」。
 
 `AgentServer.start()` 就是这个决定，读起来像一份清单：
 
@@ -25,17 +25,59 @@ if (config.cdpBrowser())         { /* CdpBrowserPlugin + CdpTools */ }
 
 五个要点：
 
-**依赖不在装配处。** 每条 `use(...)` 只带配置，`filesystem` / `sqlite` / `agent.tools` 这些依赖由组件自己的 `inject()` 声明。装配清单因此只回答"装哪些、给什么配置"，不再重复每个插件的依赖知识——`ToolComponent` 的十个实例共用一条 `agent.tools` 声明，漏写也就无从谈起。
+**依赖不在装配处。** 每条 `use(...)` 只带配置，`filesystem` / `sqlite` / `agent.tools` 这些依赖由组件自己的 `inject()` 声明。装配清单因此只回答「装哪些、给什么配置」，不再重复每个插件的依赖知识——`ToolComponent` 的十个实例共用一条 `agent.tools` 声明，漏写也就无从谈起。
 
-**`.await().join()` 让装配变成显式的顺序。** 第二章说过依赖驱动可以容忍任意顺序，但服务启动最好还是"装好了再往下走"——启动失败要在启动阶段暴露，而不是运行到第三次对话才发现 memory 没起来。
+**`.await().join()` 让装配变成显式的顺序。** 第二章说过依赖驱动可以容忍任意顺序，但服务启动最好还是「装好了再往下走」——启动失败要在启动阶段暴露，而不是运行到第三次对话才发现 memory 没起来。
 
 **可选能力是装配开关，不是配置开关。** 未开启 `--enable-http` 时 `config.httpPolicy()` 为 `null`，`HttpKitPlugin` 空转（不装 http 工具，模型看不到、不占预算）；同理未配置 `--allow-exec` 时 `ShellKitPlugin` 空转，未开 `--enable-browser` / `--enable-cdp` 时不装浏览器。`HttpKitPlugin` 与 `ShellKitPlugin` 把这条判断收进自己内部，宿主于是无条件 use 它们，不必再写 `if`。
 
-**成套能力做成 kit。** "一个能跑的 agent 需要哪几根 fiber"是知识，不该在每个宿主里重复一遍。`AgentKitPlugin` 装四根（agent / sessions / agent.fs / agent.skills），并通过 `Kits.ready` 逐个 await 后核对状态：**kit 是 ACTIVE 就保证这四根都 ACTIVE**，否则 kit 自己 FAILED 并把卡住的那根报出来。卸载同样整体生效——子 fiber 已注册成 kit fiber 的 effect，`dispose()` 一次级联摘干净。
+**成套能力做成 kit。** 「一个能跑的 agent 需要哪几根 fiber」是知识，不该在每个宿主里重复一遍。`AgentKitPlugin` 装四根（agent / sessions / agent.fs / agent.skills），并通过 `Kits.ready` 逐个 await 后核对状态：**kit 是 ACTIVE 就保证这四根都 ACTIVE**，否则 kit 自己 FAILED 并把卡住的那根报出来。卸载同样整体生效——子 fiber 已注册成 kit fiber 的 effect，`dispose()` 一次级联摘干净。
 
 **每个 fiber 都记着。** `AgentServer.close()` 会先关闭 `approvals`（立刻唤醒挂起等待人审的请求）、停掉 HTTP 服务，再遍历 `fibers` 逐个 `dispose()`，最后 `awaitIdle()` + `scheduler.shutdown()` 优雅收摊。
 
-## 12.2 接口：端点一览
+## 12.2 一次请求的全景走查
+
+前面十一章拆了十几个零件，把它们穿成一条线看，一次带工具调用的流式对话经过的全部链路就是下面这张图：
+
+```mermaid
+sequenceDiagram
+  participant U as Web UI / CLI
+  participant H as AgentServer (HTTP)
+  participant S as SessionService (worker)
+  participant C as ContextCompactor
+  participant A as AgentService + ToolPool
+  participant L as OpenAiLlmClient (SSE)
+  participant M as MemoryService (SQLite)
+
+  U->>H: POST /chat {session, message, stream:true}
+  H->>S: send(session, message, listener)
+  S->>S: 加会话锁 Gate(session)
+  S->>M: loadQaSync(session) 读问答主干
+  S->>C: prepare(...) 检查轮数/字符阈值
+  opt 超过阈值
+    C->>L: 摘要中间轮次（失败则降级）
+    C->>M: 保存到 session_summaries
+    C-->>U: SSE compacted 帧
+  end
+  S->>A: runBlocking(history, input, listener)
+  A-->>U: SSE step 帧（轮次 + 工具数）
+  A->>L: chat(history, tools, system, onDelta)
+  L-->>U: 逐片回调 SSE delta 帧
+  L-->>A: LlmReply(tool_calls)
+  A-->>U: SSE tool_start 帧
+  A->>A: ToolPool 并发执行（走沙箱/白名单/人审）
+  A-->>U: SSE tool 帧
+  A->>L: 带工具结果再调一次模型
+  L-->>U: 逐片回调 SSE delta 帧
+  L-->>A: LlmReply(终答)
+  S->>M: finally 事务落库（messages 全文 + qa 标记）
+  S->>S: 释放会话锁
+  H-->>U: SSE final 帧（权威终答 + 统计）
+```
+
+把这张图和前十一章对照：内核与 fiber 在启动期把所有参与方装好（02–04），能力层与工具守住权限和体积上限（05–06、10–11），循环与模型适配层负责多轮流式交互（07–08），会话与记忆保证并发安全、持久化与长会话可控（09–10）。
+
+## 12.3 接口：端点一览
 
 | 方法 | 路径 | 用途 |
 |---|---|---|
@@ -78,9 +120,9 @@ if (config.cdpBrowser())         { /* CdpBrowserPlugin + CdpTools */ }
 }
 ```
 
-为什么 `write`、`http`、`browser`、`exec` 都要出现在健康检查里？因为最危险的状态是"你以为关着，其实开着"。让它在每次探活时都出现在你眼前。
+为什么 `write`、`http`、`browser`、`exec` 都要出现在健康检查里？因为最危险的状态是「你以为关着，其实开着」。让它在每次探活时都出现在你眼前。
 
-## 12.3 流式：七种帧
+## 12.4 流式：七种帧
 
 ```mermaid
 sequenceDiagram
@@ -103,20 +145,20 @@ sequenceDiagram
 | 帧 | 时机 | 客户端用途 |
 |---|---|---|
 | `compacted` | 本轮触发上下文压缩时（可选） | 提示已将中间若干轮压成摘要，并给出压缩前后字符数 |
-| `step` | 进入第 n 轮 | 显示"第 n 轮"，并给出当前可见工具数（`index` + `tools`） |
+| `step` | 进入第 n 轮 | 显示「第 n 轮」，并给出当前可见工具数（`index` + `tools`） |
 | `delta` | 模型流式吐出文本分片 | 实时增量打印/渲染（若随后紧跟 `tool_start`，则将本轮前置文本归入过程区） |
-| `tool_start` | 发出工具调用前 | 显示"正在调用…"及参数摘要（`name` + `arguments`） |
+| `tool_start` | 发出工具调用前 | 显示「正在调用…」及参数摘要（`name` + `arguments`） |
 | `tool` | 工具返回 | 显示结果，或折叠起来 |
 | `final` | 终答 | 结束，带权威 `answer`、`stopReason`、`steps`、`toolCalls`、`elapsedMs` |
 | `error` | 异常 | 展示错误 |
 
-服务端开 `--debug` 时多一种 `stats` 帧（每次模型调用前），字段是 `systemChars` / `historyChars`（user + assistant + tool 之和）/ 三个分桶 / `messages`。它是**观测**而非流程，字段随实现变化，所以按"可选帧"处理：客户端不认识就丢掉。网页控制台把它渲染成 `↳ 请求 1,234 字符历史 + system 320：user 18 · assistant 900 · tool 133 · 4 条`，正好能看出跨轮记忆与工具结果的增长。
+服务端开 `--debug` 时多一种 `stats` 帧（每次模型调用前），字段是 `systemChars` / `historyChars`（user + assistant + tool 之和）/ 三个分桶 / `messages`。它是**观测**而非流程，字段随实现变化，所以按「可选帧」处理：客户端不认识就丢掉。网页控制台把它渲染成 `↳ 请求 1,234 字符历史 + system 320：user 18 · assistant 900 · tool 133 · 4 条`，正好能看出跨轮记忆与工具结果的增长。
 
 `tool_start` 和 `tool` 分开，是因为它们的时间差可能很长（浏览器渲染好几秒）。没有 `tool_start`，用户会以为卡住了。
 
 `step` 帧带着本轮轮次（`index`）与可见工具数量（`tools`），前端据此展示每轮状态变化——热插拔导致工具数量增减时也能直接看出来。
 
-## 12.4 并发：锁只保护单个会话
+## 12.5 并发：锁只保护单个会话
 
 agent 服务最容易写错的地方是并发。这里的策略收拢在 `SessionService` 里，只保护单个 `sessionId`：
 
@@ -146,7 +188,7 @@ flowchart LR
 
 对比一下常见的错误做法：给整个 `/chat` 处理器加一把全局锁。那样并发度直接退化为 1，两个用户互相排队等模型——而锁本来只需要隔离同一个会话。
 
-## 12.5 落库与单一事实来源
+## 12.6 落库与单一事实来源
 
 `SessionService` 在 `finally` 中负责收尾落库（`persistQuietly`），且**服务端不设常驻内存会话缓存**：
 
@@ -163,7 +205,7 @@ try {
 1. **落库失败不影响答案**。答案已经给了用户，不该因为存储故障把整次响应变成 500；异常通过 `ctx.events.emit("session/persist-error", e)` 留痕。
 2. **每轮直接从库读 `loadQaSync`**。历史上曾维护过一层内存缓存并在落库后裁剪为问答主干，但两份视图必须时刻保持一致；取消常驻缓存后，SQLite 成为唯一事实来源——进程重启前后行为完全一致，不存在「内存有、库里没有」或「重启后表现变了」的问题。
 
-## 12.6 日志分层
+## 12.7 日志分层
 
 一条原则：**程序输出走 stdout，运行期事件走 slf4j**。
 
@@ -183,9 +225,9 @@ try {
 | INFO | 一次性生命周期事实：workspace 就绪、技能数、driver 启动耗时 |
 | DEBUG | 高频诊断：连接建立、临时文件清理失败 |
 
-一个反直觉的点：**"工具执行失败"是 WARN 还是 INFO？** 建议 INFO 甚至 DEBUG——在 agent 里工具失败是常态，会回填给模型自行处理。当成 ERROR 打日志，等于每天给自己制造几千条假警报。
+一个反直觉的点：**「工具执行失败」是 WARN 还是 INFO？** 建议 INFO 甚至 DEBUG——在 agent 里工具失败是常态，会回填给模型自行处理。当成 ERROR 打日志，等于每天给自己制造几千条假警报。
 
-## 12.7 优雅关闭
+## 12.8 优雅关闭
 
 ```java
 public void shutdown() {
@@ -196,25 +238,38 @@ public void shutdown() {
 }
 ```
 
-为什么不是直接 `shutdownNow`：插件卸载会把"关浏览器/关连接池"这类收尾动作 offload 出去，立刻中断等于在最脆弱的一步把连接掐断——Playwright 会留下脏 node 进程。
+为什么不是直接 `shutdownNow`：插件卸载会把「关浏览器/关连接池」这类收尾动作 offload 出去，立刻中断等于在最脆弱的一步把连接掐断——Playwright 会留下脏 node 进程。
 
 顺序也有讲究：先让扩展池收尾（5 秒），再关主循环（1 秒）。因为收尾任务需要主循环来调度。
 
-## 12.8 CLI 与 "会话即字符串"
+## 12.9 CLI 与「会话即字符串」
 
 `AgentCli` 默认走 SSE 逐帧输出，`--resume` 会读回上次的 session id（存在当前目录 `.agent-cli-session`）。
 
 对话中按 Ctrl-C 打断这一轮：客户端接管 SIGINT，发 `POST /stop`，然后**继续读完**这条流再回到提示符。不接管也行——但默认 SIGINT 直接杀进程，服务端感知不到断连，会抱着这一轮跑到 `maxSteps`，白烧 token 还照样落库。空闲时 Ctrl-C 退出，连按两下直接 `exit 130`。
 
-这个设计让"重启进程后继续聊"变得自然：会话的标识不在服务端内存里，而在客户端。服务端只认字符串。因此：
+这个设计让「重启进程后继续聊」变得自然：会话的标识不在服务端内存里，而在客户端。服务端只认字符串。因此：
 
 - 服务重启，客户端拿同一个 session 继续，历史从 `memory.db` 读回来；
 - 同一用户换个终端，传同一个 session，接着聊；
 - 想开新话题，不传 session 就行。
 
-这是"无状态服务 + 有状态存储"的标准形态，代价是**客户端必须自己保管 session id**。
+这是「无状态服务 + 有状态存储」的标准形态，代价是**客户端必须自己保管 session id**。
 
-## 12.9 代价
+## 12.10 最小验证
+
+```bash
+# 完整端到端回归（38 条断言，含 SSE 流式、三会话并发、人审、压缩与记忆库防护）
+java -cp target/cordis-java.jar cordis.demo.AgentServerDemo
+
+# 或直接启动服务并用浏览器打开 http://127.0.0.1:8787/
+export CORDIS_JAVA_APP_ID=<你的 API Key>
+java -jar target/cordis-java.jar server --port 8787 --root ~/agent-ws
+```
+
+（若 `AgentServerDemo` 跑 Playwright 浏览器段，确保本机已有 `node >= 18` 或先执行 `./scripts/install-browser-deps.sh --dist target`；对应源码：`cordis.app.AgentServer`、`AgentCli`。）
+
+## 12.11 代价
 
 - **一个进程一个 workspace**。多租户需要多进程，或者用 `ctx.isolate` 做更复杂的隔离（当前没做）。
 - **同步装配 + `.join()`**。启动时间等于最慢组件的初始化时间（浏览器预热 12 秒）。这是刻意的：宁可启动慢，不要带着半初始化的状态对外服务。

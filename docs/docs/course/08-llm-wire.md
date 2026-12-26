@@ -93,7 +93,7 @@ if (slot.name == null) {
 
 为什么不返回一个 `name=null` 的残次调用？因为它会在 dispatch 时变成 `unknown tool: null`，错误离根因隔了整整一轮——模型会以为工具名写错了，然后换个名字再试一次。
 
-## 8.4 校验放在"交付前"这一格
+## 8.4 校验放在「交付前」这一格
 
 `OpenAiLlmClient` 有两道校验，位置都很有讲究：
 
@@ -105,9 +105,9 @@ private static void requireFinishReason(String fr) {  // 输出是不是被截�
 }
 ```
 
-第一道解决"聚合器看不出参数只到一半"的问题——拼接完的字符串可能是 `{"path":`，只有解析一遍才知道。
+第一道解决「聚合器看不出参数只到一半」的问题——拼接完的字符串可能是 `{"path":`，只有解析一遍才知道。
 
-第二道解决两个隐蔽现象：**输出被 `max_tokens` 截断或被内容安全策略拦截时，网关仍可能返回 200，只是 `finish_reason` 变成 `length` 或 `content_filter`**。忽略它，你就会把半截或被拦截的空内容当终答交给用户。实测里有些模型在这种情况下 `content` 是空的——用户看到的是"agent 什么都没说"，而不是"输出超长"。
+第二道解决两个隐蔽现象：**输出被 `max_tokens` 截断或被内容安全策略拦截时，网关仍可能返回 200，只是 `finish_reason` 变成 `length` 或 `content_filter`**。忽略它，你就会把半截或被拦截的空内容当终答交给用户。实测里有些模型在这种情况下 `content` 是空的——用户看到的是「agent 什么都没说」，而不是「输出超长」。
 
 原则：**所有校验在交付前做完，让错误发生在适配层**。loop 收到的 `LlmReply` 一定是自洽的。
 
@@ -120,11 +120,11 @@ Response response = call.execute();
 return stream ? readStream(body) : readWhole(body);
 ```
 
-理由是契约：`LlmClient.chat` 的语义本来就是"在 worker 上阻塞到本轮出结果"。用 `execute`，一条流只占一个 worker，读完就还。
+理由是契约：`LlmClient.chat` 的语义本来就是「在 worker 上阻塞到本轮出结果」。用 `execute`，一条流只占一个 worker，读完就还。
 
-`HttpService.stream()` 面向的是另一类场景——事件要**边到边推**给上层（UI、日志），不能等。如果 loop 用它，就得把"等流结束"变成事件回调，loop 立刻从同步循环变成状态机，复杂度爆炸。
+`HttpService.stream()` 面向的是另一类场景——事件要**边到边推**给上层（UI、日志），不能等。如果 loop 用它，就得把「等流结束」变成事件回调，loop 立刻从同步循环变成状态机，复杂度爆炸。
 
-代价是：**没有毫秒级取消**。读循环里没有检查 `isCancelled()` 的位置，所以 `AgentCall.dispose()` 只能等这一轮读完。（要支持的话，在 `readUtf8Line` 循环里判标志即可，是个局部改动。）
+代价正是第七章 7.8 提到的「取消粒度是轮」：当前读循环未内置取消标志，因此打断需等待本轮模型流返回（后续如需毫秒级中断，在 `readUtf8Line` 循环内检查取消标志即可）。
 
 顺带一个必须知道的配置：
 
@@ -132,7 +132,7 @@ return stream ? readStream(body) : readWhole(body);
 readTimeout(stream ? 0 : 300, TimeUnit.SECONDS)
 ```
 
-流式必须 `readTimeout(0)`。模型思考期间连接上可能长时间一个字节都没有，任何非零读超时都会被误判成"连接断了"。代价是失去卡死保护——由取消与进程退出兜底。
+流式必须 `readTimeout(0)`。模型思考期间连接上可能长时间一个字节都没有，任何非零读超时都会被误判成「连接断了」。代价是失去卡死保护——由取消与进程退出兜底。
 
 ## 8.6 网关怪癖清单
 
@@ -147,20 +147,33 @@ readTimeout(stream ? 0 : 300, TimeUnit.SECONDS)
 | 200 的流里塞 `{"error":...}` | 显式检查 `error` 字段并抛错 |
 | `[DONE]` 之后才关闭连接，个别网关不发 `[DONE]` 就断 | 读循环结束后 `parser.flush()` 吃掉最后一条 |
 
-最后一条尤其容易被忽略：没有以空行收尾的最后一帧，如果不 flush 就整条丢掉。表现是"偶尔少一次工具调用"。
+最后一条尤其容易被忽略：没有以空行收尾的最后一帧，如果不 flush 就整条丢掉。表现是「偶尔少一次工具调用」。
 
 ## 8.7 两个实现，一个接口
 
 仓库里有两种 `LlmClient`：
 
 - `OpenAiLlmClient` —— 真实网络。
-- demo 里的脚本实现（`AgentDemo.AdaptiveLlm`）—— 按 `history` 的最后一条消息决定"下一步说什么"。
+- demo 里的脚本实现（`AgentDemo.AdaptiveLlm`）—— 按 `history` 的最后一条消息决定「下一步说什么」。
 
 第二种不是玩具。它让 loop 的每一个分支都能在没有网络、没有 API Key、没有费用的情况下被验证：工具调用、热插拔、取消、流式聚合、打满轮数、错误回填。
 
 **先让循环在脚本模型上正确，再接真实模型**——这是第十三章的核心方法论，而它能成立的前提，就是这里这个只有一个方法的接口。
 
-## 8.8 代价
+## 8.8 最小验证
+
+```bash
+# 离线：流式分片聚合 + OpenAiLlmClient SSE 逐片透传
+java -cp target/cordis-java.jar cordis.demo.AgentDemo
+java -cp target/cordis-java.jar cordis.demo.AgentServerDemo
+
+# 联调真实网关（需先导出 CORDIS_JAVA_APP_ID）
+java -cp target/cordis-java.jar cordis.demo.OpenAiAgentDemo
+```
+
+`AgentServerDemo` 会起一个本地 mock OpenAI SSE 网关，端到端验证 `OpenAiLlmClient` 把 `delta.content` 逐片推到前端、把 `delta.tool_calls` 聚合完整后再交给 loop（对应源码：`cordis.agent.llm.OpenAiLlmClient`、`ToolCallAggregator`）。
+
+## 8.9 代价
 
 - **一家一个协议**。OpenAI 兼容已经成了事实标准，但 Anthropic 等格式仍要单独适配。适配层会随接入模型数量增长。
 - **流式聚合的状态机难测**。分片乱序、截断、缺 `[DONE]`，组合起来是很长一串边界。好在聚合器是纯函数式的（喂进去、拿出来），单测成本低。

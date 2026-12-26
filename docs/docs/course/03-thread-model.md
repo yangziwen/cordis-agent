@@ -4,14 +4,14 @@
 
 cordis 的原始实现跑在 JavaScript 上。JS 有一个别人羡慕不来的特性：只有一条线程，所有回调天然串行，所以你写插件永远不用考虑 `synchronized`。
 
-Java 没有这个特权。但如果你把"单线程串行"这件事**显式地建出来**，就能把那份无锁的简洁一起搬过来。这就是 `Scheduler`：
+Java 没有这个特权。但如果你把「单线程串行」这件事**显式地建出来**，就能把那份无锁的简洁一起搬过来。这就是 `Scheduler`：
 
 | 线程 | 数量 | 职责 |
 |---|---|---|
 | `cordis-main-loop` | 1 | 所有状态迁移、事件派发、Promise 回调、服务登记 |
 | `cordis-worker` | `max(4, cores)` | JDBC、文件、HTTP、浏览器、重计算 |
 
-这正好对应 JS 的"主线程 + libuv 线程池"。区别只是：JS 的线程池藏在 runtime 里，这里的线程池是你能看见、能投递任务的对象。
+这正好对应 JS 的「主线程 + libuv 线程池」。区别只是：JS 的线程池藏在 runtime 里，这里的线程池是你能看见、能投递任务的对象。
 
 ```mermaid
 flowchart LR
@@ -42,13 +42,13 @@ return ctx.scheduler.<Connection>offload(() -> DriverManager.getConnection(url))
         .then(conn -> new SqliteService(ctx, url, conn));   // 这个 then 在主循环上
 ```
 
-如果忘了会怎样？一条 `cordis-worker` 线程阻塞，框架还能跑；主循环阻塞，**所有** fiber 的状态迁移、所有事件派发、所有 Promise 回调全部停摆。看起来像"服务卡住了但没报错"，最难查的那种。
+如果忘了会怎样？一条 `cordis-worker` 线程阻塞，框架还能跑；主循环阻塞，**所有** fiber 的状态迁移、所有事件派发、所有 Promise 回调全部停摆。看起来像「服务卡住了但没报错」，最难查的那种。
 
 ### 铁律二：Service 构造必须在主循环
 
 因为构造器里就 `provide`，而 `provide` 会立刻改变其他 fiber 的可见性，并唤醒依赖者。这个动作必须和其他状态迁移串行。
 
-`Context.provide` 里有一行 `scheduler.assertInMainLoop(...)`，就是为了让违规当场炸掉，而不是留下一个"偶尔有服务看不见"的幽灵 bug。
+`Context.provide` 里有一行 `scheduler.assertInMainLoop(...)`，就是为了让违规当场炸掉，而不是留下一个「偶尔有服务看不见」的幽灵 bug。
 
 ### 铁律三：`*Sync` 只能在 worker 上调用
 
@@ -61,7 +61,7 @@ if (Thread.currentThread() == ctx.scheduler.mainLoopThread()) {
 }
 ```
 
-这条断言的价值在于**把隐性错误变成显性错误**。"在事件监听器里读个文件"是一件非常自然、非常容易写出来的事，它会静默地把整个调度器拖住。有了断言，它变成一个立刻可定位的异常。
+这条断言的价值在于**把隐性错误变成显性错误**。「在事件监听器里读个文件」是一件非常自然、非常容易写出来的事，它会静默地把整个调度器拖住。有了断言，它变成一个立刻可定位的异常。
 
 ## 3.3 自锁陷阱：为什么 agent 有自带的线程池
 
@@ -98,9 +98,9 @@ scheduler.execute(task);       // 已在主循环则内联执行
 scheduler.executeLater(task);  // 永远排队，即使调用方就在主循环
 ```
 
-`executeLater` 存在的唯一理由是**避开"半初始化对象"**。`provide` 通常在 `Service` 构造器里被调用，而 Java 的 `super()` 是构造器第一条语句——此刻子类字段还没赋值。如果立刻同步唤醒依赖者，它们拿到的是一个字段全 null 的实例。
+`executeLater` 存在的唯一理由是**避开「半初始化对象」**。`provide` 通常在 `Service` 构造器里被调用，而 Java 的 `super()` 是构造器第一条语句——此刻子类字段还没赋值。如果立刻同步唤醒依赖者，它们拿到的是一个字段全 null 的实例。
 
-推迟一拍，广播就发生在构造器跑完之后。这种"差一个 tick"的细节，是框架层必须承担、而插件作者完全不必知道的责任。
+推迟一拍，广播就发生在构造器跑完之后。这种「差一个 tick」的细节，是框架层必须承担、而插件作者完全不必知道的责任。
 
 ## 3.5 异常兜底：主循环绝不能死
 
@@ -128,7 +128,7 @@ private final ThreadLocal<Boolean> onMainLoop = new ThreadLocal<>();
 
 看起来绕，但用 `Thread` 引用做判定有个致命问题：主循环线程如果因为异常被线程池替换掉，旧引用永远失效，`inMainLoop()` 永远返回 false。后果是——`awaitIdle` 的自死锁保护失效、`effect` 的断言失效、所有 fail-fast 检查全部变成静默放行。
 
-`ThreadLocal` 随线程出生消亡自动失效，新线程会在第一个任务里重新打标。判定的语义是"我是不是当前的主循环线程"，而不是"我是不是那个我记得的主循环线程"。
+`ThreadLocal` 随线程出生消亡自动失效，新线程会在第一个任务里重新打标。判定的语义是「我是不是当前的主循环线程」，而不是「我是不是那个我记得的主循环线程」。
 
 ## 3.7 对 agent 的直接含义
 
@@ -145,11 +145,19 @@ private final ThreadLocal<Boolean> onMainLoop = new ThreadLocal<>();
 
 判断一个新组件该放哪，只需要问两个问题：**它会阻塞吗？**（会 → worker）**它会改框架状态吗？**（会 → 主循环）。
 
-## 3.8 代价
+## 3.8 最小验证
+
+```bash
+java -cp target/cordis-java.jar cordis.demo.SqliteDemo
+```
+
+观察日志里的线程名：`[cordis-worker]` 承担 JDBC 建连与查询，`[cordis-main-loop]` 负责服务登记与事件派发（对应源码：`cordis.core.Scheduler`）。
+
+## 3.9 代价
 
 - **一个额外的线程切换**。对微秒级操作是纯开销。
 - **调试要跨线程**。一个请求的日志会散落在 `cordis-main-loop` 和 `cordis-worker` 两个线程名上，没有 traceId 时会很难串。
-- **误用只会"变慢"**，不会"报错"。除了那几条断言，绝大多数阻塞调用写错位置只是让系统变卡。所以观测（第十二章）比断言更重要。
+- **误用只会「变慢」**，不会「报错」。除了那几条断言，绝大多数阻塞调用写错位置只是让系统变卡。所以观测（第十二章）比断言更重要。
 
 ---
 

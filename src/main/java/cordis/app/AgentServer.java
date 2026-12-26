@@ -39,6 +39,8 @@ import cordis.agent.AgentCall;
 import cordis.agent.AgentListener;
 import cordis.agent.AgentPlugin;
 import cordis.agent.AgentResult;
+import cordis.agent.CompactionPolicy;
+import cordis.agent.CompactionResult;
 import cordis.agent.LlmClient;
 import cordis.agent.LlmMessage;
 import cordis.agent.MemoryPlugin;
@@ -383,7 +385,8 @@ public final class AgentServer implements AutoCloseable {
             // 「什么算一个能跑的 agent」这条知识收在 kit 里，宿主不再逐根装配
             fibers.add(ctx.registry.use(AgentKitPlugin.INSTANCE,
                     Maps.of("llm", llm, "maxSteps", config.maxSteps(), "system", system,
-                            "statsEnabled", config.debug()))
+                            "statsEnabled", config.debug(),
+                            "compaction", config.compaction()))
                     .await().join());
             // http 能力：policy 为空时 kit 自己空转——模型看不到出网工具，
             // 也省掉两个 function 定义在 system 里的预算
@@ -649,6 +652,14 @@ public final class AgentServer implements AutoCloseable {
             body.put("sessions", sessions().countSync());
             body.put("active", sessions().active());
             body.put("debug", config.debug());
+            CompactionPolicy compaction = config.compaction();
+            body.put("compact", compaction.enabled() ? "enabled" : "disabled");
+            if (compaction.enabled()) {
+                body.put("compactKeepHead", compaction.keepHeadTurns);
+                body.put("compactKeepTail", compaction.keepTailTurns);
+                body.put("compactTriggerTurns", compaction.triggerTurns);
+                body.put("compactTriggerChars", compaction.triggerChars);
+            }
             body.put("write", config.approval() != null ? "custom"
                     : (config.allowWrite() ? "allowed" : "denied"));
             HttpAccessPolicy httpPolicy = config.httpPolicy();
@@ -1263,6 +1274,11 @@ public final class AgentServer implements AutoCloseable {
             public void onStats(int step, cordis.agent.HistoryStats stats) {
                 delegate.onStats(step, stats);
             }
+
+            @Override
+            public void onCompacted(CompactionResult result) {
+                delegate.onCompacted(result);
+            }
         };
     }
 
@@ -1337,6 +1353,11 @@ public final class AgentServer implements AutoCloseable {
                     statsEvents.add(event);
                     sseWrite(out, writeLock, event);
                 }
+
+                @Override
+                public void onCompacted(CompactionResult result) {
+                    sseWrite(out, writeLock, compactedEvent(result));
+                }
             };
             AgentResult result = runSession(session, message, listener);
             Map<String, Object> finalEvent = event("final");
@@ -1392,7 +1413,24 @@ public final class AgentServer implements AutoCloseable {
             public void onStats(int step, cordis.agent.HistoryStats stats) {
                 sink.add(statsEvent(step, stats));
             }
+
+            @Override
+            public void onCompacted(CompactionResult result) {
+                sink.add(compactedEvent(result));
+            }
         };
+    }
+
+    /** compacted 事件帧：SSE 推帧与一次性 events 数组共用同一形状 */
+    private static Map<String, Object> compactedEvent(CompactionResult result) {
+        Map<String, Object> event = event("compacted");
+        event.put("summarizedTurns", result.summarizedTurns);
+        event.put("keptHead", result.keptHeadTurns);
+        event.put("keptTail", result.keptTailTurns);
+        event.put("beforeChars", result.beforeChars);
+        event.put("afterChars", result.afterChars);
+        event.put("summaryChars", result.summaryChars);
+        return event;
     }
 
     /** stats 事件帧：SSE 推帧与一次性 events 数组共用同一形状 */
@@ -1659,6 +1697,17 @@ public final class AgentServer implements AutoCloseable {
                 + "  tools: " + server.visibleTools().size());
         System.out.println("[agent-server] debug: " + (server.config.debug()
                 ? "on（SSE stats 帧 + final 汇总）" : "off（--debug 开启观测）"));
+        CompactionPolicy compaction = server.config.compaction();
+        if (compaction.enabled()) {
+            System.out.println("[agent-server] compact: on（保前 " + compaction.keepHeadTurns
+                    + " 轮 + 最近 " + compaction.keepTailTurns + " 轮；阈值 "
+                    + (compaction.triggerTurns > 0 ? compaction.triggerTurns + " 轮" : "不限轮数")
+                    + " / "
+                    + (compaction.triggerChars > 0 ? compaction.triggerChars + " 字符" : "不限字符")
+                    + "）");
+        } else {
+            System.out.println("[agent-server] compact: off（--no-compact 已关闭上下文压缩）");
+        }
         HttpAccessPolicy httpPolicy = server.config.httpPolicy();
         String httpLine;
         if (httpPolicy == null) {
@@ -1785,6 +1834,15 @@ public final class AgentServer implements AutoCloseable {
                 + "（也可用环境变量 " + ENV_BASE_URL + " 覆盖）");
         System.out.println("  --allow-write     放行文件写入（默认为只读：写操作被拒绝）");
         System.out.println("  --debug            观测模式：SSE 推 stats 帧、final 带逐次历史文本统计");
+        System.out.println("  --compact-keep-head <n>     上下文压缩：保留前 n 轮原文，默认 "
+                + CompactionPolicy.DEFAULT_KEEP_HEAD);
+        System.out.println("  --compact-keep-tail <n>     上下文压缩：保留最近 n 轮原文，默认 "
+                + CompactionPolicy.DEFAULT_KEEP_TAIL);
+        System.out.println("  --compact-trigger-turns <n> 上下文压缩触发轮数阈值，默认 "
+                + CompactionPolicy.DEFAULT_TRIGGER_TURNS + "（0 = 关闭按轮触发）");
+        System.out.println("  --compact-trigger-chars <n> 上下文压缩触发字符阈值，默认 "
+                + CompactionPolicy.DEFAULT_TRIGGER_CHARS + "（0 = 关闭按字符触发）");
+        System.out.println("  --no-compact                关闭上下文压缩");
         System.out.println("  --allow-host <h>  允许模型访问的主机，可重复（如 api.example.com、"
                 + "*.corp.com；'*' = 放行全部主机，仅建议本地调试）；是 http 与浏览器共用的"
                 + "白名单，本身不装配 http 工具");
@@ -1908,6 +1966,8 @@ public final class AgentServer implements AutoCloseable {
 
         private boolean debug;
 
+        private CompactionPolicy compaction = CompactionPolicy.defaults();
+
         public static Config parse(String[] args) {
             Config config = new Config();
             config.appId = env(ENV_APP_ID, null);
@@ -1918,6 +1978,11 @@ public final class AgentServer implements AutoCloseable {
             final List<String> allowedHosts = new ArrayList<String>();
             final List<String> allowedPrograms = new ArrayList<String>();
             boolean cdpHeadfulRequested = false;
+            int compactKeepHead = CompactionPolicy.DEFAULT_KEEP_HEAD;
+            int compactKeepTail = CompactionPolicy.DEFAULT_KEEP_TAIL;
+            int compactTriggerTurns = CompactionPolicy.DEFAULT_TRIGGER_TURNS;
+            int compactTriggerChars = CompactionPolicy.DEFAULT_TRIGGER_CHARS;
+            boolean noCompact = false;
             for (int i = 0; i < args.length; i++) {
                 String arg = args[i];
                 if ("--help".equals(arg) || "-h".equals(arg)) {
@@ -1926,6 +1991,16 @@ public final class AgentServer implements AutoCloseable {
                     config.allowWrite = true;
                 } else if ("--debug".equals(arg)) {
                     config.debug = true;
+                } else if ("--compact-keep-head".equals(arg)) {
+                    compactKeepHead = number(arg, value(args, ++i, arg));
+                } else if ("--compact-keep-tail".equals(arg)) {
+                    compactKeepTail = number(arg, value(args, ++i, arg));
+                } else if ("--compact-trigger-turns".equals(arg)) {
+                    compactTriggerTurns = number(arg, value(args, ++i, arg));
+                } else if ("--compact-trigger-chars".equals(arg)) {
+                    compactTriggerChars = number(arg, value(args, ++i, arg));
+                } else if ("--no-compact".equals(arg)) {
+                    noCompact = true;
                 } else if ("--allow-host".equals(arg)) {
                     allowedHosts.add(value(args, ++i, arg));
                 } else if ("--enable-http".equals(arg)) {
@@ -1994,6 +2069,10 @@ public final class AgentServer implements AutoCloseable {
                 throw new IllegalArgumentException("--cdp-remote 与 --cdp-headful 不能同时使用："
                         + "远程浏览器有没有界面由对端决定");
             }
+            config.compaction = noCompact
+                    ? CompactionPolicy.disabled()
+                    : new CompactionPolicy(compactKeepHead, compactKeepTail,
+                            compactTriggerTurns, compactTriggerChars);
             return config;
         }
 
@@ -2431,9 +2510,19 @@ public final class AgentServer implements AutoCloseable {
             return help;
         }
 
+        /** 配置上下文压缩策略（头尾保留 + 中间摘要）；传 null 等价于禁用 */
+        public Config compaction(CompactionPolicy compaction) {
+            this.compaction = compaction == null ? CompactionPolicy.disabled() : compaction;
+            return this;
+        }
+
         /** 观测模式：stats 帧与 final 汇总（历史文本字符数口径） */
         public boolean debug() {
             return debug;
+        }
+
+        public CompactionPolicy compaction() {
+            return compaction;
         }
 
     }

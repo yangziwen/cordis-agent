@@ -86,7 +86,7 @@ public final class AgentKitPlugin implements Component {
         // 顺序即依赖顺序的书写顺序；真正的等待由 Kits 逐个 await 完成。
         // 依赖全部声明在各组件自己的 inject() 里，装配处只传配置。
         children.add(ctx.registry.use(ctx, AgentPlugin.INSTANCE, config));
-        children.add(ctx.registry.use(ctx, SessionPlugin.INSTANCE, Maps.of()));
+        children.add(ctx.registry.use(ctx, SessionPlugin.INSTANCE, config));
         children.add(ctx.registry.use(ctx, FileSystemTools.INSTANCE, Maps.of()));
         children.add(ctx.registry.use(ctx, SkillTools.INSTANCE, Maps.of()));
         return Kits.ready(ctx, getName(), children);

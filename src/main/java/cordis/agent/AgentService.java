@@ -174,6 +174,11 @@ public class AgentService extends Service {
         return statsEnabled;
     }
 
+    /** 包级私有：供同包的 {@link SessionService} 复用同一个模型客户端执行上下文摘要 */
+    LlmClient llm() {
+        return llm;
+    }
+
     /**
      * loop 主体（同步，允许阻塞）：带会话级监听器与 debug 观测开关。
      *

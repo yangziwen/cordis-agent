@@ -582,6 +582,14 @@ public final class AgentCli {
                 finishDeltaLine();
                 System.out.println("   ← " + event.path("name").asText()
                         + " " + event.path("result").asText());
+            } else if ("compacted".equals(type)) {
+                finishDeltaLine();
+                System.out.println("   ✂ 上下文已压缩：摘要中间 "
+                        + event.path("summarizedTurns").asInt() + " 轮（"
+                        + event.path("beforeChars").asInt() + " → "
+                        + event.path("afterChars").asInt() + " 字；保留前 "
+                        + event.path("keptHead").asInt() + " 轮 + 最近 "
+                        + event.path("keptTail").asInt() + " 轮）");
             } else if ("stats".equals(type)) {
                 finishDeltaLine();
                 System.out.println("   ⇅ " + event.path("step").asInt()
@@ -674,6 +682,11 @@ public final class AgentCli {
                     if ("tool".equals(type)) {
                         System.out.println("   [tool] " + event.path("name").asText()
                                 + " -> " + event.path("result").asText());
+                    } else if ("compacted".equals(type)) {
+                        System.out.println("   ✂ 上下文已压缩：摘要中间 "
+                                + event.path("summarizedTurns").asInt() + " 轮（"
+                                + event.path("beforeChars").asInt() + " → "
+                                + event.path("afterChars").asInt() + " 字）");
                     } else if ("stats".equals(type)) {
                         System.out.println("   ⇅ " + event.path("step").asInt()
                                 + " 轮历史 " + event.path("historyChars").asLong() + " 字"

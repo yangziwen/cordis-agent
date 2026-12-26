@@ -578,6 +578,8 @@ messages(id INTEGER PK AUTOINCREMENT, session_id TEXT, seq INTEGER,
          role TEXT, content TEXT, tool_calls TEXT, tool_call_id TEXT,
          qa INTEGER NOT NULL DEFAULT 0, created_at INTEGER,
          UNIQUE(session_id, seq))
+session_summaries(session_id TEXT PK, summary TEXT, head_end_seq INTEGER,
+                  covered_to_seq INTEGER, updated_at INTEGER)
 -- 另建索引：idx_messages_session ON messages(session_id, seq)
 ```
 
@@ -661,6 +663,11 @@ export CORDIS_JAVA_BASE_URL=https://api.openai.com/v1
 | `--exec-approve` | 关闭 | 命令执行前挂在网页控制台上等人确认（默认 120s 无回应即拒绝）。只在白名单内部生效，必须搭配至少一个 `--allow-exec`；绑非回环地址时 banner 会告警 |
 | `--max-steps` | 32 | 单次对话的模型轮数上限；打满后**强制收尾**——不带工具清单再问一次出总结，`stopReason` 仍为 `MAX_STEPS` |
 | `--max-tokens` | 0（不下发） | 单次响应的输出上限（对应 `CORDIS_JAVA_MAX_TOKENS`）；0 表示由网关默认值决定 |
+| `--compact-keep-head` | 3 | 上下文压缩：保留前 N 轮原文（背景、目标与约束通常在开头定下） |
+| `--compact-keep-tail` | 10 | 上下文压缩：保留最近 N 轮原文（维持近期对话的精确细节） |
+| `--compact-trigger-turns` | 30 | 上下文压缩触发轮数阈值（有效未压缩轮数 ≥ 该值且存在中间段时触发）；`0` 表示关闭按轮触发 |
+| `--compact-trigger-chars` | 150000 | 上下文压缩触发字符阈值（有效历史总字符数 ≥ 该值且存在中间段时触发）；`0` 表示关闭按字符触发 |
+| `--no-compact` | 关闭（即默认启用压缩） | 完全关闭上下文压缩 |
 | `--debug` | 关闭 | 观测模式：SSE 推 `stats` 帧（每次模型调用的历史文本量，按 system/user/assistant/tool 分桶，字符口径），`final` 帧与一次性 JSON 附 `requestCharsByStep`（逐次增长曲线）与 `finalRequestChars`（末次请求 = 历史 + system） |
 | `--model` `--base-url` | `deepseek-flash` / `https://api.deepseek.com` | 模型名与 OpenAI 兼容网关地址，见 `--help` |
 
@@ -685,7 +692,7 @@ allow-write = true
 debug = false
 ```
 
-> `run-agent.sh` 当前识别的配置键为：`port`、`bind`、`root`、`skills`、`model`、`base-url`、`max-steps`、`allow-host`、`enable-http`、`enable-browser`、`browser-channel`、`browser-headful`、`enable-cdp`、`cdp-chrome`、`cdp-remote`、`cdp-headful`、`allow-write`、`debug`；`--max-tokens`、`--allow-exec`、`--exec-timeout`、`--exec-approve` 需通过命令行参数或环境变量传入。
+> `run-agent.sh` 当前识别的配置键包括：`port`、`bind`、`root`、`skills`、`model`、`base-url`、`max-steps`、`max-tokens`、`exec-timeout`、`compact-keep-head`、`compact-keep-tail`、`compact-trigger-turns`、`compact-trigger-chars`、`allow-host`、`enable-http`、`enable-browser`、`browser-channel`、`browser-headful`、`enable-cdp`、`cdp-chrome`、`cdp-remote`、`cdp-headful`、`exec-approve`、`no-compact`、`allow-write`、`debug`；`--allow-exec` 在 `run-agent.sh` 中需经命令行传入（绿色包 `bin/cordis` 则已全部支持）。
 
 ```bash
 ./scripts/run-agent.sh server                      # 全部按文件来
@@ -718,12 +725,14 @@ debug = false
 模型的只有 `qa=1` 的问答主干——工具返回的大段原文不再反复计 token，长会话负担不随
 轮次滚雪球；过程原文仍留在库里，需要回溯时可查（`MemoryService.load` 读全量档案视图）。
 
+**上下文压缩（头尾保留 + 中间 AI 摘要）**：长会话继续增长时，`ContextCompactor` 会把发给模型的历史整理成「前 `keepHead` 轮原文（默认 3 轮）+ AI 滚动摘要 + 最近 `keepTail` 轮原文（默认 10 轮）」。触发条件为双阈值 OR（有效轮数 ≥ `triggerTurns` 默认 30，或有效字符数 ≥ `triggerChars` 默认 150000，且存在可压缩的中间轮次）。摘要持久化在 `session_summaries` 表，不删 `messages` 原文（`/history` 仍看完整历史），后续轮次只增量合并新滑入中间段的轮次，不会每轮重复摘要；压缩失败会自动降级为未压缩历史，不中断对话。
+
 ### 接口
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | GET | `/` | 网页控制台（单文件 HTML，与 API 同源；classpath 资源 `web/index.html`） |
-| GET | `/health` | 模型、记忆文件（`memory` 字段）、可见工具、技能数、写入策略、会话数、`http`/`httpScope`（`all`|`allowlist`|`deny-all`）、`browser`/`browserScope`/`browserPages`、`cdpBrowser`/`cdpScope`/`cdpPages`/`cdpMode`（`local`|`remote`）/`cdpRemote`（仅 remote）/`cdpConnected`、`browserDefault`（`playwright`|`cdp`）、`exec`/`execScope`/`execAllow`/`execTree`/`execApprove`（人审开着时另有 `execApproveTimeoutMs`、`execPending`） |
+| GET | `/health` | 模型、记忆文件（`memory` 字段）、可见工具、技能数、写入策略、会话数、`compact`（及 `compactKeepHead`/`compactKeepTail`/`compactTriggerTurns`/`compactTriggerChars`）、`http`/`httpScope`（`all`|`allowlist`|`deny-all`）、`browser`/`browserScope`/`browserPages`、`cdpBrowser`/`cdpScope`/`cdpPages`/`cdpMode`（`local`|`remote`）/`cdpRemote`（仅 remote）/`cdpConnected`、`browserDefault`（`playwright`|`cdp`）、`exec`/`execScope`/`execAllow`/`execTree`/`execApprove`（人审开着时另有 `execApproveTimeoutMs`、`execPending`） |
 | POST | `/chat` | `{"session":"可选","message":"...","stream":false}` → `{"session","answer","stopReason","steps","toolCalls","elapsedMs","events"}` |
 | POST | `/chat` | 加 `"stream":true` 或 `Accept: text/event-stream` → 逐帧 `data: {"type":...}` |
 | POST | `/reset` | `{"session":"..."}` 删除该会话的库内历史（等当前轮次跑完并落库后再删） |
@@ -737,7 +746,7 @@ debug = false
 | GET | `/approvals` | 待审命令：`{"timeoutMs","pending":[{"id","program","command","cwd","requestedAt","waitedMs","argv"}]}`；未开 `--exec-approve` 时回 400（端点存在但明确告诉你没人会批） |
 | POST | `/approvals` | `{"id":"...","allow":true}`（`allow` 为 false 即拒绝） → `{"ok","id","allow"}`；id 未知或已判过回 404 |
 
-SSE 帧类型：`step`（进入第 n 轮，带当前可见工具数）、`delta`（模型流式输出的文本分片，实时推送）、`stats`（仅 `--debug`，每次模型调用前的历史文本量）、`tool_start`、`tool`（工具结果）、`final`、`error`。`final` 的 `stopReason` 有三个值：`ANSWERED`、`MAX_STEPS`、`CANCELLED`（被 `/stop` 打断，`answer` 为空）。
+SSE 帧类型：`step`（进入第 n 轮，带当前可见工具数）、`compacted`（触发上下文压缩时推送摘要轮数与压缩前后字符数）、`delta`（模型流式输出的文本分片，实时推送）、`stats`（仅 `--debug`，每次模型调用前的历史文本量）、`tool_start`、`tool`（工具结果）、`final`、`error`。`final` 的 `stopReason` 有三个值：`ANSWERED`、`MAX_STEPS`、`CANCELLED`（被 `/stop` 打断，`answer` 为空）。
 
 ### 打断
 
@@ -974,7 +983,7 @@ done
 | `FsAgentDemo` | 沙箱/审批/大小上限 + 真实模型「读取 → 修改 → 再读取」（section 3 在缺少 `CORDIS_JAVA_APP_ID` 时自动跳过） |
 | `SkillAgentDemo` | 扫描、清单、窗口续读 + 「清单 → 选择 → 加载正文 → 读资源」（section 3 同样自动跳过） |
 | `ShellDemo` | 命令执行的底线：argv 不经 shell、禁内联代码、只跑工作区脚本、cwd 沙箱、环境变量清洗、超时杀树、输出截断、主循环 fail-fast（32 条；沙箱环境无 `ps` 时跳过孙进程 1 条） |
-| `AgentServerDemo` | `/health` 与对话基础回归（5 条，含流式 `delta`）、`OpenAiLlmClient` SSE 逐片透传（1 条）、HTTP 工具装配与策略（6 条）、流式与三会话并发的事件隔离、浏览器工具装配四态（4 条）、命令执行五态（5 条）、人审七态（7 条），共 28 条断言 |
+| `AgentServerDemo` | `/health` 与对话基础回归（5 条，含流式 `delta`）、`OpenAiLlmClient` SSE 逐片透传（1 条）、上下文压缩五态（5 条：`/health`、首次压缩、复用摘要、滚动增量 + 原始历史保留、按字符阈值触发）、HTTP 工具装配与策略（6 条）、流式与三会话并发的事件隔离、浏览器工具装配四态（4 条）、命令执行五态（5 条）、人审七态（7 条），共 33 条断言 |
 | `HttpToolDemo` | 13 条断言，覆盖白名单、`*` 全开、重定向逐跳、截断、二进制、POST 回显、热插拔 |
 | `BrowserToolDemo` | 13 条断言，覆盖本地表单页 open→ref→type→click→读取 JS 执行结果、异步等待、截图、`file://` 与白名单拒绝、多页隔离 |
 | `CdpBrowserToolDemo` | 17 条断言，纯 CDP 引擎同一条链路：open/ref 解析、type+click 读 JS 结果、真实 keydown、异步等待、confirm 弹窗自动确定、链接点击导航、截图、`file://` 与白名单拒绝、多页隔离与关闭、未知 ref 报错 |

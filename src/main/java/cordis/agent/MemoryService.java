@@ -86,6 +86,14 @@ public class MemoryService extends Service {
     private static final String DDL_INDEX =
             "CREATE INDEX IF NOT EXISTS idx_messages_session ON messages(session_id, seq)";
 
+    private static final String DDL_SUMMARIES =
+            "CREATE TABLE IF NOT EXISTS session_summaries ("
+                    + "session_id TEXT PRIMARY KEY, "
+                    + "summary TEXT NOT NULL, "
+                    + "head_end_seq INTEGER NOT NULL, "
+                    + "covered_to_seq INTEGER NOT NULL, "
+                    + "updated_at INTEGER NOT NULL)";
+
     private static final String INSERT_MESSAGE =
             "INSERT INTO messages (session_id, seq, role, content, tool_calls, tool_call_id, qa, created_at) "
                     + "SELECT ?, COALESCE(MAX(seq), 0) + 1, ?, ?, ?, ?, ?, ? "
@@ -119,6 +127,7 @@ public class MemoryService extends Service {
         db.execute(DDL_SESSIONS);
         db.execute(DDL_MESSAGES);
         db.execute(DDL_INDEX);
+        db.execute(DDL_SUMMARIES);
     }
 
     // ---------- 读 ----------
@@ -247,20 +256,63 @@ public class MemoryService extends Service {
      * 主干行天然不带 tool_calls，无需尾部修复。
      */
     public List<LlmMessage> loadQaSync(String sessionId) {
-        assertNotMainLoop("MemoryService.loadQaSync");
+        List<QaEntry> entries = loadQaEntriesSync(sessionId);
+        List<LlmMessage> history = new ArrayList<>(entries.size());
+        for (QaEntry entry : entries) {
+            history.add(entry.message);
+        }
+        return history;
+    }
+
+    /** 带 {@code seq} 的问答主干视图：供 {@link ContextCompactor} 按精确序号界定头部与摘要覆盖区间 */
+    public List<QaEntry> loadQaEntriesSync(String sessionId) {
+        assertNotMainLoop("MemoryService.loadQaEntriesSync");
         requireSessionId(sessionId);
         List<Map<String, Object>> rows = db.query(
-                "SELECT role, content, tool_calls, tool_call_id FROM messages "
+                "SELECT seq, role, content, tool_calls, tool_call_id FROM messages "
                         + "WHERE session_id = ? AND qa = 1 ORDER BY seq", sessionId);
-        List<LlmMessage> history = new ArrayList<>(rows.size());
+        List<QaEntry> entries = new ArrayList<>(rows.size());
         for (Map<String, Object> row : rows) {
-            history.add(LlmMessage.restore(
+            LlmMessage message = LlmMessage.restore(
                     (String) row.get("role"),
                     (String) row.get("content"),
                     ToolCallCodec.decode((String) row.get("tool_calls")),
-                    (String) row.get("tool_call_id")));
+                    (String) row.get("tool_call_id"));
+            entries.add(new QaEntry(asLong(row.get("seq")), message));
         }
-        return history;
+        return entries;
+    }
+
+    /** 读取会话已持久化的上下文摘要；不存在返回 null */
+    public SessionSummary loadSummarySync(String sessionId) {
+        assertNotMainLoop("MemoryService.loadSummarySync");
+        requireSessionId(sessionId);
+        List<Map<String, Object>> rows = db.query(
+                "SELECT summary, head_end_seq, covered_to_seq, updated_at "
+                        + "FROM session_summaries WHERE session_id = ?", sessionId);
+        if (rows.isEmpty()) {
+            return null;
+        }
+        Map<String, Object> row = rows.get(0);
+        return new SessionSummary(
+                (String) row.get("summary"),
+                asLong(row.get("head_end_seq")),
+                asLong(row.get("covered_to_seq")),
+                asLong(row.get("updated_at")));
+    }
+
+    /** 保存或更新会话的上下文摘要（不影响原始 messages 表） */
+    public void saveSummarySync(String sessionId, String summary,
+                                long headEndSeq, long coveredToSeq) {
+        assertNotMainLoop("MemoryService.saveSummarySync");
+        requireSessionId(sessionId);
+        long now = System.currentTimeMillis();
+        synchronized (writeLock) {
+            db.execute("INSERT OR REPLACE INTO session_summaries "
+                    + "(session_id, summary, head_end_seq, covered_to_seq, updated_at) "
+                    + "VALUES (?, ?, ?, ?, ?)",
+                    sessionId, summary, headEndSeq, coveredToSeq, now);
+        }
     }
 
     // ---------- 写 ----------
@@ -324,8 +376,43 @@ public class MemoryService extends Service {
         requireSessionId(sessionId);
         synchronized (writeLock) {
             db.execute("DELETE FROM messages WHERE session_id = ?", sessionId);
+            db.execute("DELETE FROM session_summaries WHERE session_id = ?", sessionId);
             db.execute("DELETE FROM sessions WHERE id = ?", sessionId);
         }
+    }
+
+    /** 一条带数据库 {@code seq} 的问答主干消息 */
+    public static final class QaEntry {
+
+        public final long seq;
+
+        public final LlmMessage message;
+
+        public QaEntry(long seq, LlmMessage message) {
+            this.seq = seq;
+            this.message = message;
+        }
+
+    }
+
+    /** 会话上下文压缩摘要快照 */
+    public static final class SessionSummary {
+
+        public final String summary;
+
+        public final long headEndSeq;
+
+        public final long coveredToSeq;
+
+        public final long updatedAt;
+
+        public SessionSummary(String summary, long headEndSeq, long coveredToSeq, long updatedAt) {
+            this.summary = summary == null ? "" : summary;
+            this.headEndSeq = headEndSeq;
+            this.coveredToSeq = coveredToSeq;
+            this.updatedAt = updatedAt;
+        }
+
     }
 
     // ---------- 内部 ----------

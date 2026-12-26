@@ -79,6 +79,12 @@ public interface AgentListener {
     default void onStats(int step, HistoryStats stats) {
     }
 
+    /**
+     * 上下文压缩完成时触发：告知本次摘要覆盖了多少中间轮次及字符数变化。
+     */
+    default void onCompacted(CompactionResult result) {
+    }
+
     /** 回调失败统一降级为 WARN：观察者不该影响对话 */
     static void guard(String hook, Throwable error) {
         LOG.warn("listener.{} threw", hook, error);

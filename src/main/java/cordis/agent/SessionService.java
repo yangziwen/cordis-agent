@@ -60,9 +60,17 @@ public class SessionService extends Service {
     /** 落库失败：(Throwable) 写库异常 */
     public static final String EVT_PERSIST_ERROR = "session/persist-error";
 
+    /** 上下文压缩完成：(String sessionId, CompactionResult) */
+    public static final String EVT_COMPACTED = "session/compacted";
+
+    /** 上下文压缩失败（已降级，不阻断对话）：(String sessionId, Throwable) */
+    public static final String EVT_COMPACT_ERROR = "session/compact-error";
+
     private final AgentService agent;
 
     private final MemoryService memory;
+
+    private final ContextCompactor compactor;
 
     /** sessionId → 轮次锁；引用计数归零时移除，避免长跑进程里无限增长 */
     private final Map<String, Gate> gates = new ConcurrentHashMap<String, Gate>();
@@ -72,9 +80,20 @@ public class SessionService extends Service {
             new ConcurrentHashMap<String, CopyOnWriteArrayList<AgentCall>>();
 
     public SessionService(Context ctx, AgentService agent, MemoryService memory) {
+        this(ctx, agent, memory, CompactionPolicy.disabled());
+    }
+
+    public SessionService(Context ctx, AgentService agent, MemoryService memory,
+                          CompactionPolicy compaction) {
         super(ctx, "sessions");
         this.agent = Objects.requireNonNull(agent, "agent service");
         this.memory = Objects.requireNonNull(memory, "memory service");
+        this.compactor = new ContextCompactor(this.memory, this.agent.llm(), compaction);
+    }
+
+    /** 当前生效的上下文压缩策略 */
+    public CompactionPolicy compactionPolicy() {
+        return compactor.policy();
     }
 
     /**
@@ -99,7 +118,14 @@ public class SessionService extends Service {
                     if (call.isCancelled()) {
                         throw new CancellationException("session turn cancelled while queued");
                     }
-                    List<LlmMessage> history = memory.loadQaSync(sessionId);
+                    ContextCompactor.Result prepared = compactor.prepare(sessionId);
+                    if (prepared.compacted != null) {
+                        ctx.events.emit(EVT_COMPACTED, sessionId, prepared.compacted);
+                        notifyCompacted(observer, prepared.compacted);
+                    } else if (prepared.error != null) {
+                        ctx.events.emit(EVT_COMPACT_ERROR, sessionId, prepared.error);
+                    }
+                    List<LlmMessage> history = prepared.history;
                     int before = history.size();
                     AgentResult result;
                     try {
@@ -228,6 +254,14 @@ public class SessionService extends Service {
      * <p>失败只发事件、不抛出：答案已经在 completion 上了，用户等的是它，
      * 存储故障不该把一次成功的对话打成失败。
      */
+    private static void notifyCompacted(AgentListener listener, CompactionResult result) {
+        try {
+            listener.onCompacted(result);
+        } catch (Throwable t) {
+            AgentListener.guard("onCompacted", t);
+        }
+    }
+
     private void persistQuietly(String sessionId, List<LlmMessage> history, int before) {
         List<LlmMessage> produced = new ArrayList<LlmMessage>(history.subList(before, history.size()));
         if (produced.isEmpty()) {

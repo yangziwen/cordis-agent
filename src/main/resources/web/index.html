@@ -115,6 +115,10 @@
   .steps { font-size: 12px; color: var(--dim); }
   .steps:not(:empty) { margin-bottom: 8px; }
   .steps .stat { padding-left: 12px; margin: 2px 0 6px; font-size: 11px; opacity: .8; }
+  .steps .compact {
+    margin: 4px 0 6px; padding: 4px 8px; font-size: 11.5px;
+    border-radius: 6px; background: var(--accent-weak); color: var(--accent);
+  }
   .steps .thought {
     margin: 4px 0 6px; padding: 4px 8px; border-left: 2px solid var(--line);
     color: var(--fg); opacity: .85; white-space: pre-wrap; word-break: break-word;
@@ -755,6 +759,12 @@
       scrollDown();
     } else if (ev.type === 'delta') {
       appendDelta(turn, ev.text);
+    } else if (ev.type === 'compacted') {
+      var tip = '✂ 上下文已压缩：中间 ' + (ev.summarizedTurns || 0) + ' 轮生成摘要（'
+        + num(ev.beforeChars || 0) + ' → ' + num(ev.afterChars || 0) + ' 字符；保留前 '
+        + (ev.keptHead || 0) + ' 轮 + 最近 ' + (ev.keptTail || 0) + ' 轮）';
+      turn.steps.appendChild(el('div', 'compact', tip));
+      scrollDown();
     } else if (ev.type === 'stats') {
       addStats(turn, ev);
     } else if (ev.type === 'tool_start') {
@@ -1506,16 +1516,79 @@
     }).catch(function () { /* 历史读不到不影响新对话 */ });
   }
 
+  function formatBrowserSummary(h) {
+    var pw = h.browser === 'enabled';
+    var cdp = h.cdpBrowser === 'enabled';
+    if (!pw && !cdp) return '浏览器 关';
+    var list = [];
+    if (pw) list.push('Playwright' + (h.browserScope ? '(' + h.browserScope + ')' : ''));
+    if (cdp) {
+      var detail = [];
+      if (h.cdpMode === 'remote') detail.push('remote');
+      if (h.cdpScope) detail.push(h.cdpScope);
+      list.push('CDP' + (detail.length ? '(' + detail.join('/') + ')' : ''));
+    }
+    return '浏览器 ' + list.join('+');
+  }
+
+  function formatHealthSummary(h) {
+    var parts = [
+      h.model || '-',
+      (h.tools ? h.tools.length : 0) + ' 个工具',
+      '技能 ' + (h.skills || 0),
+      '写入 ' + (h.write === 'allowed' ? '开' : (h.write === 'denied' ? '只读' : (h.write || '-')))
+    ];
+    if (h.http === 'enabled') {
+      parts.push('HTTP' + (h.httpScope ? '(' + h.httpScope + ')' : ''));
+    }
+    parts.push(formatBrowserSummary(h));
+    if (h.exec === 'enabled') {
+      var allow = (h.execAllow && h.execAllow.length) ? h.execAllow.join(',') : (h.execScope || 'on');
+      var approve = h.execApprove === 'web' ? '(人审)' : '';
+      parts.push('命令 ' + allow + approve);
+    }
+    if (h.compact === 'enabled') {
+      parts.push('压缩 ' + h.compactKeepHead + '+' + h.compactKeepTail);
+    }
+    if (h.debug) parts.push('debug');
+    return parts.join(' · ');
+  }
+
+  function formatHealthTooltip(h) {
+    var lines = [
+      '模型：' + (h.model || '-'),
+      '工作区：' + (h.root || '-'),
+      '记忆库：' + (h.memory || '-'),
+      '写入：' + (h.write || '-'),
+      'HTTP：' + (h.http === 'enabled' ? ('enabled (' + (h.httpScope || '-') + ')') : 'disabled'),
+      '浏览器 Playwright：' + (h.browser === 'enabled'
+        ? ('enabled (' + (h.browserScope || '-') + ', pages=' + (h.browserPages || 0) + ')') : 'disabled'),
+      '浏览器 CDP：' + (h.cdpBrowser === 'enabled'
+        ? ('enabled (' + (h.cdpMode || 'local') + ', ' + (h.cdpScope || '-')
+          + (h.cdpRemote ? ', ' + h.cdpRemote : '') + ', pages=' + (h.cdpPages || 0) + ')') : 'disabled'),
+      '命令执行：' + (h.exec === 'enabled'
+        ? ('enabled (allow=[' + (h.execAllow || []).join(', ') + '], approve=' + (h.execApprove || 'none')
+          + ', tree=' + h.execTree + ')') : 'disabled'),
+      '上下文压缩：' + (h.compact === 'enabled'
+        ? ('保前 ' + h.compactKeepHead + ' 轮 + 最近 ' + h.compactKeepTail + ' 轮，阈值 '
+          + (h.compactTriggerTurns || '不限') + ' 轮 / ' + (h.compactTriggerChars || '不限') + ' 字符') : 'disabled'),
+      '调试模式：' + (h.debug ? 'on' : 'off'),
+      '可见工具（' + (h.tools ? h.tools.length : 0) + '）：' + (h.tools || []).join(', ')
+    ];
+    return lines.join('\n');
+  }
+
   function loadHealth() {
     return fetch('/health').then(function (res) { return res.json(); }).then(function (h) {
       workspaceRoot = h.root || '';
-      meta.textContent = h.model + ' · ' + h.tools.length + ' 个工具 · 技能 ' + h.skills
-        + ' · 写入 ' + h.write + ' · 浏览器 ' + h.browser;
+      meta.textContent = formatHealthSummary(h);
+      meta.title = formatHealthTooltip(h);
       // 根目录名当作文件树的标题；沙箱根是绝对路径，只要最后一截
       if (h.root) treeRootLabel.textContent = h.root.replace(/\/+$/, '').split('/').pop() || h.root;
       return h;
     }).catch(function () {
       meta.textContent = '服务未响应';
+      meta.title = '';
       return null;
     });
   }

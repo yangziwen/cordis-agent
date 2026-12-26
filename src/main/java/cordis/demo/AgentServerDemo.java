@@ -22,6 +22,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.sun.net.httpserver.HttpServer;
 
+import cordis.agent.CompactionPolicy;
 import cordis.agent.LlmClient;
 import cordis.agent.LlmMessage;
 import cordis.agent.LlmReply;
@@ -81,6 +82,7 @@ public final class AgentServerDemo {
         try {
             failures = runSelftest(server.port());
             failures += runStreamingSelftest(root);
+            failures += runCompactionSelftest(root);
             failures += runHttpSelftest(root);
             failures += runBrowserSelftest(root);
             failures += runExecSelftest(root);
@@ -316,6 +318,154 @@ public final class AgentServerDemo {
             mockGateway.stop(0);
         }
         return failures;
+    }
+
+    /**
+     * 上下文压缩回归：验证「前 N 轮 + AI 摘要 + 最近 M 轮」的轮数触发、不重复压缩、
+     * 滚动增量压缩、原始 /history 非破坏性保留，以及按字符数阈值触发。
+     */
+    private static int runCompactionSelftest(Path root) throws Exception {
+        int failures = 0;
+        final List<String> summaryPrompts = new ArrayList<String>();
+        final List<List<String>> seenUserHistories = new ArrayList<List<String>>();
+        LlmClient mockLlm = (history, tools, systemPrompt) -> {
+            if (systemPrompt != null && systemPrompt.contains("对话历史压缩助手")) {
+                String prompt = history.get(0).content;
+                summaryPrompts.add(prompt);
+                return LlmReply.answer("【要点摘要#" + summaryPrompts.size() + "】保留中间关键点。");
+            }
+            List<String> users = new ArrayList<String>();
+            for (LlmMessage m : history) {
+                if ("user".equals(m.role)) {
+                    users.add(m.content);
+                }
+            }
+            seenUserHistories.add(users);
+            String q = history.get(history.size() - 1).content;
+            return LlmReply.answer("回答：" + q);
+        };
+
+        // 1) 按轮数触发：保前 2 轮 + 最近 3 轮，满 7 轮触发
+        AgentServer server = new AgentServer(new AgentServer.Config()
+                .port(0)
+                .root(root.resolve("compact-turns"))
+                .llm(mockLlm)
+                .compaction(new CompactionPolicy(2, 3, 7, 0))).start();
+        try {
+            String base = "http://127.0.0.1:" + server.port();
+            JsonNode health = call(base + "/health", "GET", null);
+            boolean healthOk = "enabled".equals(health.path("compact").asText())
+                    && health.path("compactKeepHead").asInt() == 2
+                    && health.path("compactKeepTail").asInt() == 3
+                    && health.path("compactTriggerTurns").asInt() == 7
+                    && health.path("compactTriggerChars").asInt() == 0;
+            System.out.println("   " + (healthOk ? "[PASS]" : "[FAIL]")
+                    + " compact /health → enabled, head=2, tail=3, triggerTurns=7");
+            if (!healthOk) {
+                failures++;
+            }
+
+            // 前 7 轮均未达到触发前提（执行第 7 轮时库里只有 6 轮）
+            for (int i = 1; i <= 7; i++) {
+                call(base + "/chat", "POST",
+                        "{\"session\":\"c1\",\"message\":\"问题" + i + "\"}");
+            }
+            boolean noEarlyCompact = summaryPrompts.isEmpty();
+
+            // 第 8 轮开始前库里已有 7 轮 → 首次压缩（摘要第 3、4 轮，保留前 1..2 与后 5..7）
+            JsonNode r8 = call(base + "/chat", "POST",
+                    "{\"session\":\"c1\",\"message\":\"问题8\"}");
+            boolean sawCompact1 = hasEventType(r8, "compacted");
+            List<String> h8 = seenUserHistories.get(seenUserHistories.size() - 1);
+            boolean shape8Ok = noEarlyCompact
+                    && sawCompact1
+                    && summaryPrompts.size() == 1
+                    && summaryPrompts.get(0).contains("问题3")
+                    && summaryPrompts.get(0).contains("问题4")
+                    && !summaryPrompts.get(0).contains("问题1")
+                    && !summaryPrompts.get(0).contains("问题5")
+                    && h8.size() == 7
+                    && "问题1".equals(h8.get(0))
+                    && "问题2".equals(h8.get(1))
+                    && h8.get(2).contains("【要点摘要#1】")
+                    && "问题5".equals(h8.get(3))
+                    && "问题6".equals(h8.get(4))
+                    && "问题7".equals(h8.get(5))
+                    && "问题8".equals(h8.get(6));
+            System.out.println("   " + (shape8Ok ? "[PASS]" : "[FAIL]")
+                    + " 首次压缩（第 8 轮）→ 摘要 3..4 轮，模型收到 [1,2,摘要#1,5,6,7,8]");
+            if (!shape8Ok) {
+                System.out.println("     h8=" + h8 + ", summaries=" + summaryPrompts.size());
+                failures++;
+            }
+
+            // 第 9 轮（head 2 + tail 4 = 6 < 7）：复用持久化摘要，不应重复调模型总结
+            JsonNode r9 = call(base + "/chat", "POST",
+                    "{\"session\":\"c1\",\"message\":\"问题9\"}");
+            boolean reuseOk = !hasEventType(r9, "compacted") && summaryPrompts.size() == 1;
+            System.out.println("   " + (reuseOk ? "[PASS]" : "[FAIL]")
+                    + " 第 9 轮复用已持久化摘要 → 不重复触发压缩（summaries=" + summaryPrompts.size() + "）");
+            if (!reuseOk) {
+                failures++;
+            }
+
+            // 第 10 轮（head 2 + tail 5 = 7 >= 7）：滚动压缩，把旧摘要 + 第 5、6 轮合并进新摘要
+            JsonNode r10 = call(base + "/chat", "POST",
+                    "{\"session\":\"c1\",\"message\":\"问题10\"}");
+            boolean rollingOk = hasEventType(r10, "compacted")
+                    && summaryPrompts.size() == 2
+                    && summaryPrompts.get(1).contains("【要点摘要#1】")
+                    && summaryPrompts.get(1).contains("问题5")
+                    && summaryPrompts.get(1).contains("问题6")
+                    && !summaryPrompts.get(1).contains("问题7");
+            JsonNode historyResp = call(base + "/history", "POST", "{\"session\":\"c1\"}");
+            boolean nonDestructiveOk = historyResp.path("count").asInt() == 20; // 10 问 + 10 答全在
+            System.out.println("   " + (rollingOk && nonDestructiveOk ? "[PASS]" : "[FAIL]")
+                    + " 滚动增量压缩 + 原始 /history 完整保留（count="
+                    + historyResp.path("count").asInt() + "）");
+            if (!rollingOk || !nonDestructiveOk) {
+                failures++;
+            }
+        } finally {
+            server.close();
+        }
+
+        // 2) 按字符数阈值触发：保前 1 轮 + 最近 1 轮，关闭按轮触发（0），字符阈值 120
+        summaryPrompts.clear();
+        AgentServer charServer = new AgentServer(new AgentServer.Config()
+                .port(0)
+                .root(root.resolve("compact-chars"))
+                .llm(mockLlm)
+                .compaction(new CompactionPolicy(1, 1, 0, 120))).start();
+        try {
+            String base = "http://127.0.0.1:" + charServer.port();
+            String pad = "这是一段用于撑大上下文字符数测试的较长文本内容。";
+            call(base + "/chat", "POST", "{\"session\":\"c2\",\"message\":\"T1 " + pad + "\"}");
+            call(base + "/chat", "POST", "{\"session\":\"c2\",\"message\":\"T2 " + pad + "\"}");
+            call(base + "/chat", "POST", "{\"session\":\"c2\",\"message\":\"T3 " + pad + "\"}");
+            // 此时 3 轮 > head(1)+tail(1) 且字符数 > 120 → 第 4 轮应按字符数触发压缩
+            JsonNode r4 = call(base + "/chat", "POST", "{\"session\":\"c2\",\"message\":\"T4\"}");
+            boolean charOk = hasEventType(r4, "compacted")
+                    && summaryPrompts.size() == 1
+                    && summaryPrompts.get(0).contains("T2");
+            System.out.println("   " + (charOk ? "[PASS]" : "[FAIL]")
+                    + " 按字符阈值触发压缩（triggerTurns=0, triggerChars=120）→ 摘要 T2");
+            if (!charOk) {
+                failures++;
+            }
+        } finally {
+            charServer.close();
+        }
+        return failures;
+    }
+
+    private static boolean hasEventType(JsonNode chatReply, String type) {
+        for (JsonNode event : chatReply.path("events")) {
+            if (type.equals(event.path("type").asText())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

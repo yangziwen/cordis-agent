@@ -47,7 +47,10 @@ public final class SessionPlugin implements Component {
     public Disposable apply(Context ctx, Map<String, Object> config) {
         // 依赖已由 inject() 保证就位，这里不再自己查空：缺依赖时 fiber 根本不会
         // 走到 apply，多一道检查只会让人以为"不声明 inject 也能用"
-        new SessionService(ctx, ctx.get("agent"), ctx.get("memory"));
+        Object raw = config == null ? null : config.get("compaction");
+        CompactionPolicy compaction = raw instanceof CompactionPolicy
+                ? (CompactionPolicy) raw : CompactionPolicy.disabled();
+        new SessionService(ctx, ctx.get("agent"), ctx.get("memory"), compaction);
         return () -> {
         };
     }

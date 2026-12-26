@@ -155,7 +155,7 @@ load_config()
         key=$(trim "${line%%=*}")
         value=$(trim "${line#*=}")
         case $key in
-            port|bind|model|base-url|max-steps|max-sessions)
+            port|bind|model|base-url|max-steps|max-sessions|max-tokens|exec-timeout|compact-keep-head|compact-keep-tail|compact-trigger-turns|compact-trigger-chars)
                 CONFIG_ARGS+=("--$key" "$value")
                 ;;
             root|skills)
@@ -183,7 +183,7 @@ load_config()
                 done
                 set +f
                 ;;
-            allow-write|debug|enable-http|enable-browser|browser-headful|enable-cdp|cdp-headful)
+            allow-write|debug|enable-http|enable-browser|browser-headful|enable-cdp|cdp-headful|exec-approve|no-compact)
                 if is_true "$value"
                 then
                     CONFIG_ARGS+=("--$key")

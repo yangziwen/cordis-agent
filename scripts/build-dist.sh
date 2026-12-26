@@ -770,7 +770,7 @@ load_config() {
         key=$(trim "${line%%=*}")
         value=$(trim "${line#*=}")
         case $key in
-            port|bind|model|base-url|max-steps|max-tokens|exec-timeout)
+            port|bind|model|base-url|max-steps|max-tokens|exec-timeout|compact-keep-head|compact-keep-tail|compact-trigger-turns|compact-trigger-chars)
                 CONFIG_ARGS+=("--$key" "$value")
                 ;;
             root|skills)
@@ -787,7 +787,7 @@ load_config() {
                 done
                 set +f
                 ;;
-            allow-write|debug|enable-http|enable-browser|browser-headful|enable-cdp|cdp-headful|exec-approve)
+            allow-write|debug|enable-http|enable-browser|browser-headful|enable-cdp|cdp-headful|exec-approve|no-compact)
                 if is_true "$value"; then
                     CONFIG_ARGS+=("--$key")
                 elif ! is_false "$value"; then
@@ -1016,7 +1016,7 @@ for /f "tokens=* delims= " %%Y in ("!V!") do set "V=%%Y"
 :trim_v_end
 if defined V if "!V:~-1!"==" " set "V=!V:~0,-1!" & goto :trim_v_end
 
-for %%P in (port bind root skills model base-url max-steps max-tokens exec-timeout browser-channel cdp-chrome cdp-remote) do (
+for %%P in (port bind root skills model base-url max-steps max-tokens exec-timeout browser-channel cdp-chrome cdp-remote compact-keep-head compact-keep-tail compact-trigger-turns compact-trigger-chars) do (
     if /I "!K!"=="%%P" (
         set "CONFIG_ARGS=!CONFIG_ARGS! --%%P "!V!""
         exit /b 0
@@ -1031,7 +1031,7 @@ for %%M in (allow-host allow-exec) do (
         exit /b 0
     )
 )
-for %%B in (allow-write debug enable-http enable-browser browser-headful enable-cdp cdp-headful exec-approve) do (
+for %%B in (allow-write debug enable-http enable-browser browser-headful enable-cdp cdp-headful exec-approve no-compact) do (
     if /I "!K!"=="%%B" (
         if /I "!V!"=="true" set "CONFIG_ARGS=!CONFIG_ARGS! --%%B"
         if /I "!V!"=="1" set "CONFIG_ARGS=!CONFIG_ARGS! --%%B"
@@ -1078,6 +1078,13 @@ model = deepseek-flash
 # allow-exec = python
 # exec-timeout = 60000
 # exec-approve = true
+
+# 上下文压缩（默认保前 3 轮 + 最近 10 轮，满 30 轮或 150000 字符触发 AI 摘要）
+# compact-keep-head = 3
+# compact-keep-tail = 10
+# compact-trigger-turns = 30
+# compact-trigger-chars = 150000
+# no-compact = false
 
 debug = false
 EOF

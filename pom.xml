@@ -80,11 +80,11 @@
             <scope>runtime</scope>
         </dependency>
 
-        <!-- SQLite JDBC 驱动 -->
+        <!-- SQLite JDBC 驱动（3.47.x 仍保持 Java 8 基线，且内置 macOS/Linux arm64 与 x86_64 本地库） -->
         <dependency>
             <groupId>org.xerial</groupId>
             <artifactId>sqlite-jdbc</artifactId>
-            <version>3.21.0.1</version>
+            <version>3.47.2.0</version>
         </dependency>
 
         <!--

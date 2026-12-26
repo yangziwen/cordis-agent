@@ -170,6 +170,29 @@ Agent 侧加 `--cdp-remote http://browser:9222`（`cdp-remote` 镜像默认已�
 关服务只断连接，不杀对端浏览器。CDP 端口等于浏览器完全控制权，只应放在内部网络 / localhost。
 <img width="2728" height="1796" alt="image" src="https://github.com/user-attachments/assets/9a6cb5f9-9571-4a9c-a559-6f48878aab65" />
 
+### 4. 免安装绿色包（内置最小 Java 运行时，目标机无需装 Java）
+
+如需分发给未安装 Java 环境的机器，可用 [scripts/build-dist.sh](scripts/build-dist.sh) 通过 JDK 17+ 的 `jlink` 裁剪出最小运行时（不含 `java.desktop` 等冗余模块），与 `cordis-java.jar` 和统一入口 `bin/cordis` 打成一个目录及 `.tar.gz` 压缩包（macOS arm64 约 57MB / 压缩后 43MB）：
+
+```bash
+# 自动探测本机 JDK 17+（支持 SDKMAN / JAVA_HOME / --jdk 指定），无需切换默认 Java 8
+./scripts/build-dist.sh
+# 若已完成 mvn package，可跳过编译直接裁剪：
+./scripts/build-dist.sh --skip-build
+```
+
+产物位于 `dist/cordis-java-<version>-<os>-<arch>/` 与同名 `.tar.gz`，解压即可运行（目标机器无需安装 Java）：
+
+```bash
+./bin/cordis --version
+./bin/cordis server --port 8787 --root ~/agent-ws --enable-cdp --allow-host '*'
+./bin/cordis cli
+```
+
+- `bin/cordis` 始终使用随包附带的 `runtime/bin/java`，支持软链到 `/usr/local/bin/cordis` 全局调用，也支持同目录或当前目录的 `cordis.config`（内置 `cordis.config.example`）。
+- 仅在显式开启 `--enable-browser`（Playwright）时才检查 `node`；默认及 `--enable-cdp`（纯 CDP，复用本机 Chrome）均不要求目标机器装 `node`。
+- `jlink` 产出的是当前构建机同操作系统与架构的运行时（例如 macOS arm64 机器产出 `macos-arm64`）。
+
 ---
 
 ## 架构
@@ -965,7 +988,7 @@ src/main/java/cordis/
 | 依赖 | 版本 | 选型依据 |
 |---|---|---|
 | JDK | 8 | 目标基线；`maven.compiler.source/target = 1.8` |
-| `sqlite-jdbc` | 3.21.0.1 | 纯 Java 实现、无本地库依赖，支持内存库与文件库 |
+| `sqlite-jdbc` | 3.47.2.0 | 保持 Java 8 字节码基线，内置 macOS/Linux/Windows（含 arm64 与 x86_64）SQLite 本地库，支持内存库与文件库 |
 | `okhttp` | 3.14.9 | 4.x 起改用 Kotlin 实现并引入 `kotlin-stdlib`；本项目用于 `HttpService` 异步 `enqueue`、CDP WebSocket（`CdpConnection`）以及同步 `execute()`（`OpenAiLlmClient`、`HttpCaller`） |
 | `jackson-databind` | 2.17.2 | 用于 OpenAI wire 层、工具适配层、`cordis.app` HTTP/CLI 编解码、`SkillMeta` 与 `cordis.browser.cdp`；`cordis.core` 与顶层 `cordis.agent` 不依赖它；2.17 为 Java 8 基线，3.x 要求 JDK 17 |
 | `playwright` | 1.65.1 | 官方主 pom 仍为 source/target 8；1.64+ 提供 `ariaSnapshot(AI)` 与 `getByRef` |

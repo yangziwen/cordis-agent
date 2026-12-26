@@ -12,6 +12,7 @@
 .DS_Store
 *.iml
 target/
+dist/
 agent-workspace/
 screenshots/
 docs/

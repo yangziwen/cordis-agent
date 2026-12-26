@@ -158,7 +158,7 @@ load_config()
             port|bind|model|base-url|max-steps|max-sessions|max-tokens|exec-timeout|compact-keep-head|compact-keep-tail|compact-trigger-turns|compact-trigger-chars)
                 CONFIG_ARGS+=("--$key" "$value")
                 ;;
-            root|skills)
+            root|memory|skills)
                 CONFIG_ARGS+=("--$key" "$(expand_home "$value")")
                 ;;
             browser-channel)

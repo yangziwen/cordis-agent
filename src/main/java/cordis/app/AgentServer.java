@@ -10,13 +10,16 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.ConcurrentHashMap;
@@ -110,10 +113,13 @@ import cordis.util.Maps;
  *
  * <h3>记忆与重启延续</h3>
  *
- * <p>会话历史持久化在 {@code <root>/memory.db}（SQLite）。<b>会话由客户端传的
- * session 字符串识别</b>：重启后传同一个 session id，/chat 会先从库里加载
- * <b>问答主干</b>（qa=1：用户问题与模型终答）再接着跑；工具调用的原始过程
- * （网页全文、文件内容）仍然全文落库存档，但<b>不随历史重发给模型</b>——
+ * <p>会话历史持久化在 SQLite（默认按工作区真实路径隔离在
+ * {@code ~/.cordis/workspaces/<目录名>-<8位hash>/memory.db}，脱离工作区防止模型
+ * 误删；老工作区若已存在 {@code <root>/memory.db} 则自动沿用；也可用
+ * {@code --memory <path>} 或环境变量 {@code CORDIS_JAVA_MEMORY} 显式指定）。
+ * <b>会话由客户端传的 session 字符串识别</b>：重启后传同一个 session id，/chat
+ * 会先从库里加载<b>问答主干</b>（qa=1：用户问题与模型终答）再接着跑；工具调用的
+ * 原始过程（网页全文、文件内容）仍然全文落库存档，但<b>不随历史重发给模型</b>——
  * 长会话每轮只重发问答主干，token 负担不随轮次滚雪球。不传 session 则新开
  * 一个随机会话。读写都经 {@link SessionService}（每轮从库里加载问答主干，
  * 不设常驻内存缓存），服务重启也不丢历史。
@@ -223,6 +229,9 @@ public final class AgentServer implements AutoCloseable {
      */
     public static final String ENV_MAX_TOKENS = "CORDIS_JAVA_MAX_TOKENS";
 
+    /** 显式指定记忆库 SQLite 路径（等价于 {@code --memory}） */
+    public static final String ENV_MEMORY = "CORDIS_JAVA_MEMORY";
+
     /** 单条工具结果在事件里的截断长度 */
     private static final int EVENT_RESULT_MAX = 300;
 
@@ -328,6 +337,12 @@ public final class AgentServer implements AutoCloseable {
      */
     private ApprovalBoard approvals;
 
+    /** 本次启动最终解析出的 SQLite 记忆库路径（已确保父目录存在） */
+    private Path memoryPath;
+
+    /** 是否因检测到历史遗留而沿用了工作区内的 {@code <root>/memory.db} */
+    private boolean legacyMemoryInWorkspace;
+
     private boolean closed;
 
     public AgentServer(Config config) {
@@ -345,14 +360,16 @@ public final class AgentServer implements AutoCloseable {
      * @return this，便于链式调用
      */
     public AgentServer start() throws Exception {
-        final Path root = config.root().toAbsolutePath();
+        final Path root = config.root().toAbsolutePath().normalize();
         final Path skillsDir = config.skillsDir() == null
-                ? root.resolve("skills") : config.skillsDir().toAbsolutePath();
+                ? root.resolve("skills") : config.skillsDir().toAbsolutePath().normalize();
         Files.createDirectories(root);
         Files.createDirectories(skillsDir);
+        final Path realRoot = root.toRealPath();
         if (config.initializer() != null) {
             config.initializer().init(root, skillsDir);
         }
+        this.memoryPath = resolveMemoryPath(realRoot, config.memory());
 
         try {
             ctx = Context.root();
@@ -360,14 +377,14 @@ public final class AgentServer implements AutoCloseable {
             llm = ownsLlm ? createLlm(config) : config.llm();
 
             fibers.add(ctx.registry.use(FileSystemPlugin.INSTANCE,
-                    Maps.of("root", root.toString(), "approval", approval()))
+                    Maps.of("root", root.toString(), "approval", approval(this.memoryPath)))
                     .await().join());
             fibers.add(ctx.registry.use(SkillPlugin.INSTANCE,
                     Maps.of("root", skillsDir.toString())).await().join());
-            // 记忆落地：SQLite 文件在 <root>/memory.db，重启后同一 session
-            // id 的历史可恢复（会话识别靠客户端传的 session 字符串）
+            // 记忆落地：默认脱离工作区放在 ~/.cordis/workspaces/<name>-<hash>/memory.db，
+            // 也可通过 --memory 自定义；即使落在工作区内也有写删硬保护
             fibers.add(ctx.registry.use(SqlitePlugin.INSTANCE,
-                    Maps.of("url", "jdbc:sqlite:" + root.resolve("memory.db")))
+                    Maps.of("url", "jdbc:sqlite:" + this.memoryPath))
                     .await().join());
             fibers.add(ctx.registry.use(MemoryPlugin.INSTANCE, Maps.of()).await().join());
             final SystemProvider system = () -> {
@@ -465,6 +482,11 @@ public final class AgentServer implements AutoCloseable {
     /** 实际监听端口；配置为 0 时由系统分配，这里给真实值 */
     public int port() {
         return http == null ? config.port() : http.getAddress().getPort();
+    }
+
+    /** 实际使用的 SQLite 记忆库绝对路径（{@link #start()} 后有效） */
+    public Path memoryPath() {
+        return memoryPath;
     }
 
     /** 装配后的根上下文，供宿主按需扩展（此时全部服务已 ACTIVE） */
@@ -647,7 +669,7 @@ public final class AgentServer implements AutoCloseable {
             body.put("status", "ok");
             body.put("model", config.modelName());
             body.put("root", config.root().toAbsolutePath().toString());
-            body.put("memory", config.root().toAbsolutePath().resolve("memory.db").toString());
+            body.put("memory", memoryPath == null ? "" : memoryPath.toString());
             body.put("skills", skillCount());
             body.put("sessions", sessions().countSync());
             body.put("active", sessions().active());
@@ -1535,11 +1557,133 @@ public final class AgentServer implements AutoCloseable {
         return skills == null ? 0 : skills.list().size();
     }
 
-    private ApprovalGate approval() {
-        if (config.approval() != null) {
-            return config.approval();
+    /**
+     * 解析 SQLite 记忆库路径：
+     * <ol>
+     *   <li>显式传了 {@code --memory} / {@code Config.memory} / {@code CORDIS_JAVA_MEMORY} → 直接使用；</li>
+     *   <li>未显式指定但工作区内已存在老库 {@code <root>/memory.db} → 自动沿用，避免升级后丢历史；</li>
+     *   <li>否则按工作区真实路径计算 {@code ~/.cordis/workspaces/<目录名>-<8位hash>/memory.db}，
+     *       物理脱离工作区沙箱，防止模型或脚本误删。</li>
+     * </ol>
+     */
+    private Path resolveMemoryPath(Path realRoot, Path configured) throws IOException {
+        Path resolved;
+        if (configured != null) {
+            resolved = configured.toAbsolutePath().normalize();
+            legacyMemoryInWorkspace = false;
+        } else {
+            Path legacy = realRoot.resolve("memory.db");
+            if (Files.exists(legacy)) {
+                resolved = legacy;
+                legacyMemoryInWorkspace = true;
+                LOG.info("reusing legacy workspace memory.db at {} (move to {} or pass --memory"
+                        + " to keep memory outside workspace)",
+                        legacy, defaultExternalMemoryPath(realRoot));
+            } else {
+                resolved = defaultExternalMemoryPath(realRoot);
+                legacyMemoryInWorkspace = false;
+            }
         }
-        return config.allowWrite() ? request -> true : ApprovalGate.denyAll();
+        Path parent = resolved.getParent();
+        if (parent != null) {
+            Files.createDirectories(parent);
+        }
+        return canonicalPath(resolved);
+    }
+
+    /** 计算默认外部记忆库路径：{@code ~/.cordis/workspaces/<sanitizedName>-<sha256前8位>/memory.db} */
+    public static Path defaultExternalMemoryPath(Path realRoot) {
+        Path home = Paths.get(System.getProperty("user.home", ".")).toAbsolutePath().normalize();
+        return home.resolve(".cordis")
+                .resolve("workspaces")
+                .resolve(workspaceKey(realRoot))
+                .resolve("memory.db");
+    }
+
+    private static String workspaceKey(Path realRoot) {
+        Path fileName = realRoot.getFileName();
+        String rawName = fileName == null ? "" : fileName.toString();
+        String safe = rawName.replaceAll("[^a-zA-Z0-9._-]", "_");
+        while (safe.startsWith("_")) {
+            safe = safe.substring(1);
+        }
+        while (safe.endsWith("_")) {
+            safe = safe.substring(0, safe.length() - 1);
+        }
+        if (safe.isEmpty()) {
+            safe = "workspace";
+        }
+        if (safe.length() > 32) {
+            safe = safe.substring(0, 32);
+        }
+        return safe + "-" + shortSha256(realRoot.toString());
+    }
+
+    private static String shortSha256(String text) {
+        try {
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            byte[] digest = md.digest(text.getBytes(StandardCharsets.UTF_8));
+            StringBuilder hex = new StringBuilder(8);
+            for (int i = 0; i < 4; i++) {
+                int b = digest[i] & 0xff;
+                if (b < 0x10) {
+                    hex.append('0');
+                }
+                hex.append(Integer.toHexString(b));
+            }
+            return hex.toString();
+        } catch (Exception e) {
+            return Integer.toHexString(text.hashCode());
+        }
+    }
+
+    /** 规范化目标文件路径：若父目录存在则按其真实路径解析，与 FileSystemService 沙箱口径一致 */
+    private static Path canonicalPath(Path path) {
+        Path normalized = path.toAbsolutePath().normalize();
+        Path parent = normalized.getParent();
+        if (parent != null && Files.exists(parent)) {
+            try {
+                return parent.toRealPath().resolve(normalized.getFileName());
+            } catch (IOException ignored) {
+                // 退回词法路径
+            }
+        }
+        return normalized;
+    }
+
+    private ApprovalGate approval(Path resolvedMemoryPath) {
+        ApprovalGate base = config.approval() != null
+                ? config.approval()
+                : (config.allowWrite() ? request -> true : ApprovalGate.denyAll());
+        return protectMemory(base, resolvedMemoryPath);
+    }
+
+    /**
+     * 兜底防线：无论是否开启 {@code --allow-write} 或注入自定义关口，一律禁止文件工具
+     * 写入、编辑或删除当前记忆库及其 SQLite 附属文件（{@code -wal/-shm/-journal}）。
+     */
+    private static ApprovalGate protectMemory(final ApprovalGate delegate, Path resolvedMemoryPath) {
+        if (resolvedMemoryPath == null) {
+            return delegate;
+        }
+        final Set<Path> guarded = new HashSet<Path>();
+        Path base = canonicalPath(resolvedMemoryPath);
+        guarded.add(base);
+        String name = base.getFileName().toString();
+        guarded.add(base.resolveSibling(name + "-wal"));
+        guarded.add(base.resolveSibling(name + "-shm"));
+        guarded.add(base.resolveSibling(name + "-journal"));
+        return request -> {
+            if (request != null && request.path != null) {
+                Path target = canonicalPath(Paths.get(request.path));
+                if (guarded.contains(target)) {
+                    LOG.warn("blocked {} on protected memory database: {}",
+                            request.action, request.path);
+                    return false;
+                }
+            }
+            return delegate.approve(request);
+        };
     }
 
     private static LlmClient createLlm(Config config) {
@@ -1686,8 +1830,10 @@ public final class AgentServer implements AutoCloseable {
         System.out.println("[agent-server] workspace: "
                 + server.config.root().toAbsolutePath());
         System.out.println("[agent-server] memory: "
-                + server.config.root().toAbsolutePath().resolve("memory.db")
-                + "（SQLite；问答主干跨重启可续接，工具过程只存档不重发）");
+                + server.memoryPath()
+                + (server.legacyMemoryInWorkspace
+                        ? "（沿用工作区内旧库，已禁止文件工具改删；可改用 --memory 移出工作区）"
+                        : "（SQLite；问答主干跨重启可续接，工具过程只存档不重发）"));
         System.out.println("[agent-server] model: " + server.config.modelName());
         System.out.println("[agent-server] write: "
                 + (server.config.approval() != null ? "custom gate"
@@ -1823,6 +1969,8 @@ public final class AgentServer implements AutoCloseable {
         System.out.println("  --port <n>        监听端口，默认 " + DEFAULT_PORT + "（0 = 系统分配）");
         System.out.println("  --bind <host>     绑定地址，默认 " + DEFAULT_HOST);
         System.out.println("  --root <dir>      工作区目录，默认 ./agent-workspace");
+        System.out.println("  --memory <file>   SQLite 记忆库路径，默认 ~/.cordis/workspaces/<工作区>-<hash>/memory.db"
+                + "（老工作区已存在 <root>/memory.db 时自动沿用；也可用 " + ENV_MEMORY + " 指定）");
         System.out.println("  --skills <dir>    技能目录，默认 <root>/skills");
         System.out.println("  --max-steps <n>   单次对话的模型轮数上限，默认 "
                 + AgentPlugin.DEFAULT_MAX_STEPS
@@ -1889,6 +2037,8 @@ public final class AgentServer implements AutoCloseable {
         private String host = DEFAULT_HOST;
 
         private Path root = Paths.get("agent-workspace");
+
+        private Path memory;
 
         private Path skillsDir;
 
@@ -1973,6 +2123,10 @@ public final class AgentServer implements AutoCloseable {
             config.appId = env(ENV_APP_ID, null);
             config.baseUrl = env(ENV_BASE_URL, DEFAULT_BASE_URL);
             config.model = env(ENV_MODEL, DEFAULT_MODEL);
+            String envMemory = env(ENV_MEMORY, null);
+            if (envMemory != null) {
+                config.memory = Paths.get(envMemory);
+            }
             String maxTokens = env(ENV_MAX_TOKENS, null);
             config.maxTokens = maxTokens == null ? 0 : number(ENV_MAX_TOKENS, maxTokens);
             final List<String> allowedHosts = new ArrayList<String>();
@@ -2032,6 +2186,8 @@ public final class AgentServer implements AutoCloseable {
                     config.host = value(args, ++i, arg);
                 } else if ("--root".equals(arg)) {
                     config.root = Paths.get(value(args, ++i, arg));
+                } else if ("--memory".equals(arg)) {
+                    config.memory = Paths.get(value(args, ++i, arg));
                 } else if ("--skills".equals(arg)) {
                     config.skillsDir = Paths.get(value(args, ++i, arg));
                 } else if ("--max-steps".equals(arg)) {
@@ -2129,6 +2285,12 @@ public final class AgentServer implements AutoCloseable {
 
         public Config root(Path root) {
             this.root = root;
+            return this;
+        }
+
+        /** 显式指定 SQLite 记忆库文件路径；传 null 则使用默认按工作区分隔的外部路径 */
+        public Config memory(Path memory) {
+            this.memory = memory;
             return this;
         }
 
@@ -2342,6 +2504,10 @@ public final class AgentServer implements AutoCloseable {
 
         public Path root() {
             return root;
+        }
+
+        public Path memory() {
+            return memory;
         }
 
         public Path skillsDir() {

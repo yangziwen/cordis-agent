@@ -205,7 +205,7 @@ ctx.scheduler.offload(() -> {
 POST /chat  {"session":"alice-2026-11-28","message":"..."}
 ```
 
-同一个 `session` 接上同一段历史，**进程重启也不丢**——历史在 `<root>/memory.db` 里。不传 session 就新开一个随机会话。
+同一个 `session` 接上同一段历史，**进程重启也不丢**——历史默认按工作区隔离存在 `~/.cordis/workspaces/<目录名>-<hash>/memory.db` 里（老工作区若已有 `<root>/memory.db` 会自动沿用，也可通过 `--memory` 显式指定路径）。不传 session 就新开一个随机会话。
 
 这带来一个反直觉的结论：**服务端不需要会话缓存**。`SessionService` 每轮都从库里读问答主干，库就是唯一的事实来源——没有缓存，也就没有"缓存与库不一致"这个问题（早先版本确实维护过一层 map 缓存加 `--max-sessions` 上限，落库后还要把内存视图裁剪成问答主干，两处逻辑必须永远同步；改成每轮读库后这部分复杂度整体消失）。
 

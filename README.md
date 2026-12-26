@@ -161,6 +161,7 @@ docker run --rm -p 8787:8787 --network cordis \
 ```
 
 注意事项：进程以非 root（uid 10001）运行，挂载目录需该 uid 可写或加 `-u "$(id -u):$(id -g)"`；
+会话记忆默认落在容器内的 `~/.cordis/workspaces/...`，使用 `--rm` 重建容器如需持久化记忆，可额外挂载 `-v "$PWD/cordis-state:/home/cordis/.cordis"` 或显式传入 `--memory /data/.cordis/memory.db`；
 中文页面截图需把 `cdp-bundled` 里的 `fonts-liberation` 换成 `fonts-noto-cjk`（体积 +~100 MB）；
 控制台无鉴权，`--bind 0.0.0.0` 只适合本机或可信内网映射端口。`.dockerignore` 已把 `target/`、`docs/`、`skills/`、`agent-workspace/` 等排除在构建上下文外。
 
@@ -647,6 +648,7 @@ export CORDIS_JAVA_BASE_URL=https://api.openai.com/v1
 | `--port` | 8787 | `0` = 系统分配 |
 | `--bind` | 127.0.0.1 | 绑定地址 |
 | `--root` | `./agent-workspace` | 工作区（文件系统沙箱边界） |
+| `--memory <file>` | `~/.cordis/workspaces/<目录名>-<8位hash>/memory.db` | SQLite 记忆库路径（对应 `CORDIS_JAVA_MEMORY`）。默认按工作区真实路径隔离并物理脱离工作区；若未指定且工作区内已存在老库 `<root>/memory.db`，自动沿用 |
 | `--skills` | `<root>/skills` | 技能目录 |
 | `--allow-write` | 关闭 | 未指定时写与删除全部被拒 |
 | `--allow-host <h>` | 无 | 主机白名单，可重复指定；`*` 表示全部放行（仅建议本地调试）。http 与浏览器共用，**本身不装配 http 工具** |
@@ -679,7 +681,8 @@ export CORDIS_JAVA_BASE_URL=https://api.openai.com/v1
 # cordis.config —— 键名就是命令行参数去掉 -- 的部分，# 开头整行注释
 port = 8787
 bind = 127.0.0.1
-root = ~/agent-ws                # root / skills 会展开开头的 ~
+root = ~/agent-ws                # root / memory / skills 会展开开头的 ~
+# memory = ~/.cordis/memory.db   # 可选：自定义记忆库路径；不设则按工作区隔离在 ~/.cordis/workspaces/<目录>-<hash>/memory.db
 model = deepseek-flash
 base-url = https://api.deepseek.com
 allow-host = *.corp.com, api.example.com   # 逗号分隔，也可分多行写；http 与浏览器共用的白名单
@@ -692,7 +695,7 @@ allow-write = true
 debug = false
 ```
 
-> `run-agent.sh` 当前识别的配置键包括：`port`、`bind`、`root`、`skills`、`model`、`base-url`、`max-steps`、`max-tokens`、`exec-timeout`、`compact-keep-head`、`compact-keep-tail`、`compact-trigger-turns`、`compact-trigger-chars`、`allow-host`、`enable-http`、`enable-browser`、`browser-channel`、`browser-headful`、`enable-cdp`、`cdp-chrome`、`cdp-remote`、`cdp-headful`、`exec-approve`、`no-compact`、`allow-write`、`debug`；`--allow-exec` 在 `run-agent.sh` 中需经命令行传入（绿色包 `bin/cordis` 则已全部支持）。
+> `run-agent.sh` 当前识别的配置键包括：`port`、`bind`、`root`、`memory`、`skills`、`model`、`base-url`、`max-steps`、`max-tokens`、`exec-timeout`、`compact-keep-head`、`compact-keep-tail`、`compact-trigger-turns`、`compact-trigger-chars`、`allow-host`、`enable-http`、`enable-browser`、`browser-channel`、`browser-headful`、`enable-cdp`、`cdp-chrome`、`cdp-remote`、`cdp-headful`、`exec-approve`、`no-compact`、`allow-write`、`debug`；`--allow-exec` 在 `run-agent.sh` 中需经命令行传入（绿色包 `bin/cordis` 则已全部支持）。
 
 ```bash
 ./scripts/run-agent.sh server                      # 全部按文件来
@@ -712,8 +715,13 @@ debug = false
 
 ### 会话记忆（SQLite 持久化）
 
-会话历史落在 **`<root>/memory.db`**（SQLite 文件），重启进程不丢。**会话由客户端传的
-`session` 字符串识别**：`/chat` 传同一个 session id 就接上同一段历史，与是否重启无关；
+会话历史默认按工作区真实路径隔离落在 **`~/.cordis/workspaces/<目录名>-<8位hash>/memory.db`**（SQLite 文件），物理脱离工作区沙箱，重启进程以同一 `--root` 启动会自动命中同一份库而不丢历史。
+
+- **自定义路径**：需要多工作区共享单库或放到指定目录时，可通过 `--memory <file>`、`CORDIS_JAVA_MEMORY` 或 `cordis.config` 中的 `memory = ...` 覆盖。
+- **老工作区兼容**：未显式指定 `--memory` 时，若检测到工作区内已存在历史遗留的 `<root>/memory.db`，会自动沿用并在启动 banner 与日志中给出迁移提示，不丢既有对话。
+- **防误删硬保护**：即使 `memory.db` 位于工作区内（老库兼容或 `--memory` 指到工作区内）且开启了 `--allow-write`，`AgentServer` 仍在 `ApprovalGate` 层硬拒绝针对当前记忆库及其 SQLite 附属文件（`-wal`/`-shm`/`-journal`）的 `write_file`/`edit_file`/`delete_file` 操作。
+
+**会话由客户端传的 `session` 字符串识别**：`/chat` 传同一个 session id 就接上同一段历史，与是否重启无关；
 不传 session 则新开随机会话。服务端不设常驻内存缓存：每轮都从库里读问答主干，
 所以历史永远与库一致。`/reset` 删除库内历史（等当前轮次跑完再删，避免被落库写回）。配套的
 `AgentCli --resume` 会读回上次保存的 session id（存在当前目录 `.agent-cli-session`），
@@ -983,7 +991,7 @@ done
 | `FsAgentDemo` | 沙箱/审批/大小上限 + 真实模型「读取 → 修改 → 再读取」（section 3 在缺少 `CORDIS_JAVA_APP_ID` 时自动跳过） |
 | `SkillAgentDemo` | 扫描、清单、窗口续读 + 「清单 → 选择 → 加载正文 → 读资源」（section 3 同样自动跳过） |
 | `ShellDemo` | 命令执行的底线：argv 不经 shell、禁内联代码、只跑工作区脚本、cwd 沙箱、环境变量清洗、超时杀树、输出截断、主循环 fail-fast（32 条；沙箱环境无 `ps` 时跳过孙进程 1 条） |
-| `AgentServerDemo` | `/health` 与对话基础回归（5 条，含流式 `delta`）、`OpenAiLlmClient` SSE 逐片透传（1 条）、上下文压缩五态（5 条：`/health`、首次压缩、复用摘要、滚动增量 + 原始历史保留、按字符阈值触发）、HTTP 工具装配与策略（6 条）、流式与三会话并发的事件隔离、浏览器工具装配四态（4 条）、命令执行五态（5 条）、人审七态（7 条），共 33 条断言 |
+| `AgentServerDemo` | `/health` 与对话基础回归（5 条，含流式 `delta`）、`OpenAiLlmClient` SSE 逐片透传（1 条）、上下文压缩五态（5 条：`/health`、首次压缩、复用摘要、滚动增量 + 原始历史保留、按字符阈值触发）、记忆库路径与写删防护（5 条：默认外部路径、重启复用恢复历史、`--memory` 自定义、老库兼容、`--allow-write` 防护）、HTTP 工具装配与策略（6 条）、流式与三会话并发的事件隔离、浏览器工具装配四态（4 条）、命令执行五态（5 条）、人审七态（7 条），共 38 条断言 |
 | `HttpToolDemo` | 13 条断言，覆盖白名单、`*` 全开、重定向逐跳、截断、二进制、POST 回显、热插拔 |
 | `BrowserToolDemo` | 13 条断言，覆盖本地表单页 open→ref→type→click→读取 JS 执行结果、异步等待、截图、`file://` 与白名单拒绝、多页隔离 |
 | `CdpBrowserToolDemo` | 17 条断言，纯 CDP 引擎同一条链路：open/ref 解析、type+click 读 JS 结果、真实 keydown、异步等待、confirm 弹窗自动确定、链接点击导航、截图、`file://` 与白名单拒绝、多页隔离与关闭、未知 ref 报错 |

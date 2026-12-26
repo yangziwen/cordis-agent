@@ -773,7 +773,7 @@ load_config() {
             port|bind|model|base-url|max-steps|max-tokens|exec-timeout|compact-keep-head|compact-keep-tail|compact-trigger-turns|compact-trigger-chars)
                 CONFIG_ARGS+=("--$key" "$value")
                 ;;
-            root|skills)
+            root|memory|skills)
                 CONFIG_ARGS+=("--$key" "$(expand_home "$value")")
                 ;;
             browser-channel|cdp-chrome|cdp-remote)
@@ -1016,7 +1016,7 @@ for /f "tokens=* delims= " %%Y in ("!V!") do set "V=%%Y"
 :trim_v_end
 if defined V if "!V:~-1!"==" " set "V=!V:~0,-1!" & goto :trim_v_end
 
-for %%P in (port bind root skills model base-url max-steps max-tokens exec-timeout browser-channel cdp-chrome cdp-remote compact-keep-head compact-keep-tail compact-trigger-turns compact-trigger-chars) do (
+for %%P in (port bind root memory skills model base-url max-steps max-tokens exec-timeout browser-channel cdp-chrome cdp-remote compact-keep-head compact-keep-tail compact-trigger-turns compact-trigger-chars) do (
     if /I "!K!"=="%%P" (
         set "CONFIG_ARGS=!CONFIG_ARGS! --%%P "!V!""
         exit /b 0
@@ -1062,6 +1062,7 @@ cat > "$BUNDLE_DIR/cordis.config.example" <<'EOF'
 port = 8787
 bind = 127.0.0.1
 root = ./agent-workspace
+# memory = ~/.cordis/memory.db   # 不设则按工作区隔离在 ~/.cordis/workspaces/<目录>-<hash>/memory.db
 model = deepseek-flash
 # base-url = https://api.deepseek.com
 # max-steps = 32

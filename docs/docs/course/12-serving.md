@@ -59,7 +59,7 @@ if (config.cdpBrowser())         { /* CdpBrowserPlugin + CdpTools */ }
   "status": "ok",
   "model": "deepseek-flash",
   "root": "/ws",
-  "memory": "/ws/memory.db",
+  "memory": "/home/user/.cordis/workspaces/ws-a1b2c3d4/memory.db",
   "skills": 3,
   "sessions": 2,
   "active": 0,

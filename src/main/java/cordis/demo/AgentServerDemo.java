@@ -73,6 +73,7 @@ public final class AgentServerDemo {
         AgentServer.Config config = new AgentServer.Config()
                 .port(port)
                 .root(root)
+                .memory(root.resolve(".selftest-db").resolve("main.db"))
                 .llm(new OfflineLlm())
                 .approval(request -> true)
                 .tool(new SleepTool())
@@ -83,6 +84,7 @@ public final class AgentServerDemo {
             failures = runSelftest(server.port());
             failures += runStreamingSelftest(root);
             failures += runCompactionSelftest(root);
+            failures += runMemoryPathSelftest(root);
             failures += runHttpSelftest(root);
             failures += runBrowserSelftest(root);
             failures += runExecSelftest(root);
@@ -278,6 +280,7 @@ public final class AgentServerDemo {
         AgentServer server = new AgentServer(new AgentServer.Config()
                 .port(0)
                 .root(root.resolve("stream-e2e"))
+                .memory(root.resolve(".selftest-db").resolve("stream-e2e.db"))
                 .llm(client)).start();
         try {
             String base = "http://127.0.0.1:" + server.port();
@@ -349,6 +352,7 @@ public final class AgentServerDemo {
         AgentServer server = new AgentServer(new AgentServer.Config()
                 .port(0)
                 .root(root.resolve("compact-turns"))
+                .memory(root.resolve(".selftest-db").resolve("compact-turns.db"))
                 .llm(mockLlm)
                 .compaction(new CompactionPolicy(2, 3, 7, 0))).start();
         try {
@@ -435,6 +439,7 @@ public final class AgentServerDemo {
         AgentServer charServer = new AgentServer(new AgentServer.Config()
                 .port(0)
                 .root(root.resolve("compact-chars"))
+                .memory(root.resolve(".selftest-db").resolve("compact-chars.db"))
                 .llm(mockLlm)
                 .compaction(new CompactionPolicy(1, 1, 0, 120))).start();
         try {
@@ -466,6 +471,194 @@ public final class AgentServerDemo {
             }
         }
         return false;
+    }
+
+    /**
+     * 记忆库路径策略与防护回归：
+     * <ol>
+     *   <li>默认落在 {@code ~/.cordis/workspaces/<目录>-<hash>/memory.db}，物理脱离工作区，
+     *       重启后同一 {@code --root} 命中同一库并恢复历史；</li>
+     *   <li>{@code --memory} 显式指定自定义路径生效；</li>
+     *   <li>工作区内已存在历史 {@code <root>/memory.db} 时自动沿用；</li>
+     *   <li>即使开启 {@code --allow-write} 且记忆库在工作区内，{@code delete_file} /
+     *       {@code write_file} 仍无法删改 {@code memory.db} 及其 WAL 附属文件。</li>
+     * </ol>
+     */
+    private static int runMemoryPathSelftest(Path root) throws Exception {
+        int failures = 0;
+
+        // 1) 默认外部路径 + 重启复连恢复历史
+        Path defaultWs = root.resolve("mem-default-" + System.nanoTime());
+        Path createdExternalDir = null;
+        try {
+            AgentServer first = new AgentServer(new AgentServer.Config()
+                    .port(0)
+                    .root(defaultWs)
+                    .llm(new OfflineLlm())).start();
+            Path firstMem;
+            try {
+                firstMem = first.memoryPath();
+                createdExternalDir = firstMem.getParent();
+                JsonNode health = call("http://127.0.0.1:" + first.port() + "/health", "GET", null);
+                call("http://127.0.0.1:" + first.port() + "/chat", "POST",
+                        "{\"session\":\"persist-s1\",\"message\":\"记住暗号：橘子\"}");
+                Path expectedBase = Paths.get(System.getProperty("user.home", "."))
+                        .toAbsolutePath().normalize().resolve(".cordis").resolve("workspaces");
+                Path realWs = defaultWs.toRealPath();
+                boolean externalOk = firstMem.startsWith(expectedBase)
+                        && !firstMem.startsWith(realWs)
+                        && firstMem.toString().equals(health.path("memory").asText())
+                        && Files.isRegularFile(firstMem)
+                        && !Files.exists(realWs.resolve("memory.db"));
+                System.out.println("   " + (externalOk ? "[PASS]" : "[FAIL]")
+                        + " 默认记忆库脱离工作区 → " + firstMem);
+                if (!externalOk) {
+                    failures++;
+                }
+            } finally {
+                first.close();
+            }
+
+            // 重启一个新实例指向同一 --root，应命中同一 memory.db 并恢复会话历史
+            AgentServer second = new AgentServer(new AgentServer.Config()
+                    .port(0)
+                    .root(defaultWs)
+                    .llm(new OfflineLlm())).start();
+            try {
+                JsonNode history = call("http://127.0.0.1:" + second.port() + "/history",
+                        "POST", "{\"session\":\"persist-s1\"}");
+                boolean restartOk = firstMem.equals(second.memoryPath())
+                        && history.path("count").asInt() == 2
+                        && history.path("messages").path(0).path("content").asText().contains("橘子");
+                System.out.println("   " + (restartOk ? "[PASS]" : "[FAIL]")
+                        + " 重启后同一 --root 复用记忆库并恢复历史 → count=" + history.path("count").asInt());
+                if (!restartOk) {
+                    failures++;
+                }
+            } finally {
+                second.close();
+            }
+        } finally {
+            if (createdExternalDir != null) {
+                Path expectedBase = Paths.get(System.getProperty("user.home", "."))
+                        .toAbsolutePath().normalize().resolve(".cordis").resolve("workspaces");
+                if (createdExternalDir.startsWith(expectedBase)
+                        && !createdExternalDir.equals(expectedBase)) {
+                    deleteRecursively(createdExternalDir);
+                }
+            }
+        }
+
+        // 2) 显式 --memory 指定任意路径
+        Path customDb = root.resolve(".selftest-db").resolve("custom-shared.db");
+        AgentServer custom = new AgentServer(new AgentServer.Config()
+                .port(0)
+                .root(root.resolve("mem-custom"))
+                .memory(customDb)
+                .llm(new OfflineLlm())).start();
+        try {
+            JsonNode health = call("http://127.0.0.1:" + custom.port() + "/health", "GET", null);
+            Path expectedCustom = customDb.toAbsolutePath().normalize();
+            if (expectedCustom.getParent() != null && Files.exists(expectedCustom.getParent())) {
+                expectedCustom = expectedCustom.getParent().toRealPath()
+                        .resolve(expectedCustom.getFileName());
+            }
+            boolean customOk = expectedCustom.equals(custom.memoryPath())
+                    && expectedCustom.toString().equals(health.path("memory").asText())
+                    && Files.isRegularFile(custom.memoryPath());
+            System.out.println("   " + (customOk ? "[PASS]" : "[FAIL]")
+                    + " --memory 自定义路径 → " + custom.memoryPath());
+            if (!customOk) {
+                failures++;
+            }
+        } finally {
+            custom.close();
+        }
+
+        // 3) 兼容工作区老库 + 4) --allow-write 下仍禁止删改 memory.db 及其附属文件
+        Path legacyWs = root.resolve("mem-legacy");
+        Files.createDirectories(legacyWs);
+        Path legacyFile = legacyWs.resolve("memory.db");
+        if (!Files.exists(legacyFile)) {
+            Files.createFile(legacyFile);
+        }
+        AgentServer legacy = new AgentServer(new AgentServer.Config()
+                .port(0)
+                .root(legacyWs)
+                .allowWrite(true)
+                .llm(new OfflineLlm())).start();
+        try {
+            Path realLegacyFile = legacyWs.toRealPath().resolve("memory.db");
+            boolean legacyOk = realLegacyFile.equals(legacy.memoryPath());
+            System.out.println("   " + (legacyOk ? "[PASS]" : "[FAIL]")
+                    + " 工作区已有老 memory.db 自动沿用 → " + legacy.memoryPath());
+            if (!legacyOk) {
+                failures++;
+            }
+
+            ToolService tools = legacy.context().get("agent.tools");
+            Tool deleteTool = findTool(tools, "delete_file");
+            Tool writeTool = findTool(tools, "write_file");
+            boolean delBlocked = isApprovalDenied(() -> deleteTool.run("{\"path\":\"memory.db\"}"));
+            boolean writeBlocked = isRejected(
+                    () -> writeTool.run("{\"path\":\"memory.db\",\"content\":\"wiped\"}"));
+            boolean walBlocked = isApprovalDenied(
+                    () -> writeTool.run("{\"path\":\"memory.db-wal\",\"content\":\"corrupt\"}"));
+            boolean journalBlocked = isApprovalDenied(
+                    () -> writeTool.run("{\"path\":\"memory.db-journal\",\"content\":\"corrupt\"}"));
+            // 普通文件仍可正常写删，确认保护不误伤业务文件
+            writeTool.run("{\"path\":\"normal.txt\",\"content\":\"ok\"}");
+            deleteTool.run("{\"path\":\"normal.txt\"}");
+            boolean protectOk = delBlocked && writeBlocked && walBlocked && journalBlocked
+                    && Files.isRegularFile(realLegacyFile);
+            System.out.println("   " + (protectOk ? "[PASS]" : "[FAIL]")
+                    + " --allow-write 下禁止删改 memory.db/wal/journal（普通文件仍可写删）→ del="
+                    + delBlocked + ", write=" + writeBlocked
+                    + ", wal=" + walBlocked + ", journal=" + journalBlocked);
+            if (!protectOk) {
+                failures++;
+            }
+        } finally {
+            legacy.close();
+        }
+        return failures;
+    }
+
+    private interface ThrowingAction {
+        void run() throws Exception;
+    }
+
+    private static boolean isApprovalDenied(ThrowingAction action) {
+        try {
+            action.run();
+            return false;
+        } catch (Exception e) {
+            return e.getMessage() != null && e.getMessage().contains("denied by approval gate");
+        }
+    }
+
+    private static boolean isRejected(ThrowingAction action) {
+        try {
+            action.run();
+            return false;
+        } catch (Exception e) {
+            return true;
+        }
+    }
+
+    private static void deleteRecursively(Path dir) {
+        if (!Files.exists(dir)) {
+            return;
+        }
+        try (Stream<Path> walk = Files.walk(dir)) {
+            List<Path> paths = new ArrayList<Path>();
+            walk.forEach(paths::add);
+            for (int i = paths.size() - 1; i >= 0; i--) {
+                Files.deleteIfExists(paths.get(i));
+            }
+        } catch (Exception ignored) {
+            // 最佳努力清理临时测试目录
+        }
     }
 
     /**
@@ -914,9 +1107,11 @@ public final class AgentServerDemo {
 
     /** 自检用的 server 配置（与主流程同构，只少了 sleep 工具） */
     private static AgentServer.Config selftestConfig(Path root) {
+        Path dbDir = root.getParent() == null ? root : root.getParent().resolve(".selftest-db");
         return new AgentServer.Config()
                 .port(0)
                 .root(root)
+                .memory(dbDir.resolve(root.getFileName() + ".db"))
                 .llm(new OfflineLlm())
                 .approval(request -> true)
                 .initializer(AgentServerDemo::seedWorkspace);

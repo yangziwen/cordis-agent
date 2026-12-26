@@ -24,7 +24,7 @@ final class CdpClickTool implements Tool {
     @Override
     public String description() {
         return "用 CDP 引擎点击页面上某个元素（ref 来自快照里的 [ref=eN]，须是最近一次快照的编号），"
-                + "返回点击后的新快照。若同时提供 browser_* 工具，默认优先用 browser_click。";
+                + "返回点击后的新快照。";
     }
 
     @Override

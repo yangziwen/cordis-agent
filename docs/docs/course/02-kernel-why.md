@@ -5,7 +5,7 @@
 一个 agent 至少要装这些零件：
 
 ```
-文件系统 · SQLite · HTTP · 浏览器（Playwright / CDP）· 命令执行 · 技能 · 工具表 · 模型客户端 · agent loop · 记忆 · 会话
+文件系统 · SQLite · HTTP · 浏览器（纯 CDP）· 命令执行 · 技能 · 工具表 · 模型客户端 · agent loop · 记忆 · 会话
 ```
 
 最直觉的装法是：

@@ -24,7 +24,7 @@ final class CdpTypeTool implements Tool {
     @Override
     public String description() {
         return "用 CDP 引擎往输入框/文本域里填入文本（先清空原有内容），submit=true 时按回车提交，"
-                + "返回操作后的新快照。若同时提供 browser_* 工具，默认优先用 browser_type。";
+                + "返回操作后的新快照。";
     }
 
     @Override

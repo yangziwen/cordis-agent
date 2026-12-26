@@ -1,4 +1,4 @@
-# cordis-java 的 CDP-only 运行镜像（不带 node / Playwright driver-bundle）：
+# cordis-java 运行镜像（纯 CDP 浏览器引擎，不带 node）：
 # 浏览器能力只走纯 CDP 引擎，按「是否内置 Chrome」拆成两个 target：
 #
 #   cdp-bundled（默认 target，放最后）— 内置官方 Chrome stable，开箱即用
@@ -79,7 +79,7 @@ RUN mvn -B -q -DskipTests package \
 # ---------- 2) 公共运行时（两个 target 共用） ----------
 FROM eclipse-temurin:8-jre-jammy AS runtime-base
 
-# 健康检查用 curl；--allow-exec python3 需要 python3；不引入 node / Playwright
+# 健康检查用 curl；--allow-exec python3 需要 python3；不引入 node
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates curl python3 \
  && rm -rf /var/lib/apt/lists/*
@@ -122,7 +122,7 @@ ENTRYPOINT ["sh", "-c", "set -e; \
 # ---------- 4) 内置浏览器版（放最后 = 默认 target，行为与原 :cdp 一致） ----------
 FROM runtime-base AS cdp-bundled
 
-# 装官方 Chrome stable（deb 依赖由 apt 自动补齐）；不引入 node / Playwright
+# 装官方 Chrome stable（deb 依赖由 apt 自动补齐）；不引入 node
 ARG CHROME_DEB_URL=https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
 RUN apt-get update \
  && apt-get install -y --no-install-recommends fonts-liberation \

@@ -22,7 +22,7 @@ public static ApprovalGate denyAll() { ... }
 | 文件读取范围 | 工作区沙箱 | `FileSystemPlugin` 的 `root` | 读到系统文件 |
 | 记忆库防误删 | 物理脱离工作区（`~/.cordis/workspaces/...`）+ 写删硬保护 | `--memory` 可自定义位置 | 模型或脚本误删对话历史 |
 | HTTP 出网 | 不装配工具；单独开后仍 deny-all | `--enable-http` + `--allow-host` | 数据外发、探内网 |
-| 浏览器导航 | 不装配工具；装配后仍 deny-all | `--enable-browser` / `--enable-cdp` + `--allow-host` | 同上 + 本机文件 |
+| 浏览器导航 | 不装配工具；装配后仍 deny-all | `--enable-cdp` + `--allow-host` | 同上 + 本机文件 |
 | 浏览本机文件 | 始终拒绝 | 无 | `file://` 读任意文件 |
 | 命令执行 | 不装配工具 | `--allow-exec <prog>`（可选 `--exec-approve` 人审） | 绕过文件沙箱执行任意进程 |
 
@@ -140,9 +140,9 @@ sequenceDiagram
 
 **只校验 main frame 的导航与重定向后的 final URL。** 为什么不逐条校验子请求？因为浏览器自己会发起 XHR、字体、图片请求，无法枚举也无法逐个校验；硬做只会把正常页面全部拦死。这是一个**明确承认的不完美**：单页应用的二次请求不经过这道关口，所以浏览器工具只应该授予可信站点。
 
-**一个页面 = 一个 `BrowserContext`。** cookie / storage 天然隔离，两个标签页之间不会串。
+**一个页面 = 一个独立 Target Session。** 每个打开的页面都通过 `Target.createTarget` + `attachToTarget` 维护隔离会话与专属 `ref` 映射表。
 
-**每页一把 `ReentrantLock`。** Playwright 的 `Page` 不是线程安全的，而 Agent 可能并发操作多个页面。
+**每页一把 `ReentrantLock`。** 单页的导航、快照与输入动作串行化，防止模型并发操作同一个页面互相踩状态。
 
 ## 11.7 命令执行：为什么拒绝命令行字符串与内联代码
 
@@ -175,8 +175,7 @@ java -jar cordis-java.jar server --port 8787 --root ~/agent-ws
 # 放开出网（--enable-http 才装配 http 工具；白名单可重复指定，支持 *.example.com 与 *）
 --enable-http --allow-host api.example.com --allow-host '*.githubusercontent.com'
 
-# 只启用浏览器（Playwright 或纯 CDP；导航策略复用同一套白名单，不装配 http 工具）
---enable-browser --allow-host '*'
+# 只启用浏览器（纯 CDP 引擎，无需 node；导航策略复用同一套白名单，不装配 http 工具）
 --enable-cdp --allow-host '*'
 
 # 启用命令执行（只跑工作区内脚本，argv 不经 shell；可再叠加 --exec-approve 人审）
@@ -191,7 +190,6 @@ java -jar cordis-java.jar server --port 8787 --root ~/agent-ws
   "write": "denied",
   "http": "enabled",
   "httpScope": "allowlist",
-  "browser": "disabled",
   "cdpBrowser": "disabled",
   "exec": "disabled",
   "tools": ["delete_file", "edit_file", "grep", "http_get", "http_post", "list_dir", "read_file", "use_skill", "write_file"]
@@ -244,7 +242,7 @@ java -cp target/cordis-java.jar cordis.demo.AgentServerDemo
 ## 11.12 代价
 
 - **默认全关意味着开箱不好用**。新人第一次跑会问「为什么它不能写文件」。这是刻意的摩擦。
-- **多道关口各自维护策略**。浏览器（Playwright 与 CDP）直接复用了 `HttpAccessPolicy`，但文件（`PathScope` / `ApprovalGate`）、网络/浏览器（`HttpAccessPolicy`）、命令执行（`CommandPolicy` / `ApprovalBoard`）仍需分别维护各自边界。
+- **多道关口各自维护策略**。纯 CDP 浏览器直接复用了 `HttpAccessPolicy`，但文件（`PathScope` / `ApprovalGate`）、网络/浏览器（`HttpAccessPolicy`）、命令执行（`CommandPolicy` / `ApprovalBoard`）仍需分别维护各自边界。
 - **逐跳校验要自己写重定向逻辑**，比 `followRedirects(true)` 麻烦得多。
 
 ---

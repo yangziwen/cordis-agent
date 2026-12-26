@@ -1517,18 +1517,11 @@
   }
 
   function formatBrowserSummary(h) {
-    var pw = h.browser === 'enabled';
-    var cdp = h.cdpBrowser === 'enabled';
-    if (!pw && !cdp) return '浏览器 关';
-    var list = [];
-    if (pw) list.push('Playwright' + (h.browserScope ? '(' + h.browserScope + ')' : ''));
-    if (cdp) {
-      var detail = [];
-      if (h.cdpMode === 'remote') detail.push('remote');
-      if (h.cdpScope) detail.push(h.cdpScope);
-      list.push('CDP' + (detail.length ? '(' + detail.join('/') + ')' : ''));
-    }
-    return '浏览器 ' + list.join('+');
+    if (h.cdpBrowser !== 'enabled') return '浏览器 关';
+    var detail = [];
+    if (h.cdpMode === 'remote') detail.push('remote');
+    if (h.cdpScope) detail.push(h.cdpScope);
+    return '浏览器 CDP' + (detail.length ? '(' + detail.join('/') + ')' : '');
   }
 
   function formatHealthSummary(h) {
@@ -1561,8 +1554,6 @@
       '记忆库：' + (h.memory || '-'),
       '写入：' + (h.write || '-'),
       'HTTP：' + (h.http === 'enabled' ? ('enabled (' + (h.httpScope || '-') + ')') : 'disabled'),
-      '浏览器 Playwright：' + (h.browser === 'enabled'
-        ? ('enabled (' + (h.browserScope || '-') + ', pages=' + (h.browserPages || 0) + ')') : 'disabled'),
       '浏览器 CDP：' + (h.cdpBrowser === 'enabled'
         ? ('enabled (' + (h.cdpMode || 'local') + ', ' + (h.cdpScope || '-')
           + (h.cdpRemote ? ', ' + h.cdpRemote : '') + ', pages=' + (h.cdpPages || 0) + ')') : 'disabled'),

@@ -19,17 +19,16 @@ fibers.add(ctx.registry.use(AgentKitPlugin.INSTANCE, ...).await().join());
 fibers.add(ctx.registry.use(HttpKitPlugin.INSTANCE, ...).await().join());
 if (config.execApprove())        { approvals = new ApprovalBoard(...); }
 fibers.add(ctx.registry.use(ShellKitPlugin.INSTANCE, ...).await().join());
-if (config.browser())            { /* BrowserPlugin + BrowserTools */ }
 if (config.cdpBrowser())         { /* CdpBrowserPlugin + CdpTools */ }
 ```
 
 五个要点：
 
-**依赖不在装配处。** 每条 `use(...)` 只带配置，`filesystem` / `sqlite` / `agent.tools` 这些依赖由组件自己的 `inject()` 声明。装配清单因此只回答「装哪些、给什么配置」，不再重复每个插件的依赖知识——`ToolComponent` 的十个实例共用一条 `agent.tools` 声明，漏写也就无从谈起。
+**依赖不在装配处。** 每条 `use(...)` 只带配置，`filesystem` / `sqlite` / `agent.tools` 这些依赖由组件自己的 `inject()` 声明。装配清单因此只回答「装哪些、给什么配置」，不再重复每个插件的依赖知识——`ToolComponent` 的多个实例共用一条 `agent.tools` 声明，漏写也就无从谈起。
 
 **`.await().join()` 让装配变成显式的顺序。** 第二章说过依赖驱动可以容忍任意顺序，但服务启动最好还是「装好了再往下走」——启动失败要在启动阶段暴露，而不是运行到第三次对话才发现 memory 没起来。
 
-**可选能力是装配开关，不是配置开关。** 未开启 `--enable-http` 时 `config.httpPolicy()` 为 `null`，`HttpKitPlugin` 空转（不装 http 工具，模型看不到、不占预算）；同理未配置 `--allow-exec` 时 `ShellKitPlugin` 空转，未开 `--enable-browser` / `--enable-cdp` 时不装浏览器。`HttpKitPlugin` 与 `ShellKitPlugin` 把这条判断收进自己内部，宿主于是无条件 use 它们，不必再写 `if`。
+**可选能力是装配开关，不是配置开关。** 未开启 `--enable-http` 时 `config.httpPolicy()` 为 `null`，`HttpKitPlugin` 空转（不装 http 工具，模型看不到、不占预算）；同理未配置 `--allow-exec` 时 `ShellKitPlugin` 空转，未开 `--enable-cdp` 时不装浏览器。`HttpKitPlugin` 与 `ShellKitPlugin` 把这条判断收进自己内部，宿主于是无条件 use 它们，不必再写 `if`。
 
 **成套能力做成 kit。** 「一个能跑的 agent 需要哪几根 fiber」是知识，不该在每个宿主里重复一遍。`AgentKitPlugin` 装四根（agent / sessions / agent.fs / agent.skills），并通过 `Kits.ready` 逐个 await 后核对状态：**kit 是 ACTIVE 就保证这四根都 ACTIVE**，否则 kit 自己 FAILED 并把卡住的那根报出来。卸载同样整体生效——子 fiber 已注册成 kit fiber 的 effect，`dispose()` 一次级联摘干净。
 
@@ -113,7 +112,6 @@ sequenceDiagram
   "compactTriggerChars": 150000,
   "write": "denied",
   "http": "disabled",
-  "browser": "disabled",
   "cdpBrowser": "disabled",
   "exec": "disabled",
   "tools": ["delete_file", "edit_file", "grep", "list_dir", "read_file", "use_skill", "write_file"]
@@ -238,7 +236,7 @@ public void shutdown() {
 }
 ```
 
-为什么不是直接 `shutdownNow`：插件卸载会把「关浏览器/关连接池」这类收尾动作 offload 出去，立刻中断等于在最脆弱的一步把连接掐断——Playwright 会留下脏 node 进程。
+为什么不是直接 `shutdownNow`：插件卸载会把「关浏览器/关连接池/删临时 profile」这类收尾动作 offload 出去，立刻中断等于在最脆弱的一步把清理掐断，容易留下孤儿 Chrome 进程或临时目录。
 
 顺序也有讲究：先让扩展池收尾（5 秒），再关主循环（1 秒）。因为收尾任务需要主循环来调度。
 
@@ -267,7 +265,7 @@ export CORDIS_JAVA_APP_ID=<你的 API Key>
 java -jar target/cordis-java.jar server --port 8787 --root ~/agent-ws
 ```
 
-（若 `AgentServerDemo` 跑 Playwright 浏览器段，确保本机已有 `node >= 18` 或先执行 `./scripts/install-browser-deps.sh --dist target`；对应源码：`cordis.app.AgentServer`、`AgentCli`。）
+（`AgentServerDemo` 的浏览器段走纯 CDP，无需 node，本机有 Chrome / Chromium / Edge 即可运行；对应源码：`cordis.app.AgentServer`、`AgentCli`。）
 
 ## 12.11 代价
 

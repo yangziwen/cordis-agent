@@ -22,10 +22,6 @@ import cordis.util.Sets;
  * （{@code cdp_open / cdp_snapshot / cdp_click / cdp_type / cdp_press / cdp_wait /
  * cdp_screenshot / cdp_close}）。组件名 {@code agent.cdp}。
  *
- * <p>与 {@link BrowserTools}（Playwright 引擎，工具名 {@code browser_*}）是两套并列
- * 工具，注册表允许同开；工具名不同所以不会撞。AgentServer 在两者都装配时会在
- * system prompt 里交代「默认用 browser_*」，模型自行区分。
- *
  * <p>依赖（{@code cdp.browser} + {@code agent.tools}）声明在本组件的 {@link #inject()} 里：
  *
  * <pre>

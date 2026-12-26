@@ -56,8 +56,7 @@ EXTRA_MODULES=""
 #   jdk.crypto.ec    — OkHttp 访问 https:// 模型网关必需（jdeps 静态扫不出来）
 #   jdk.unsupported  — AgentCli 接管 SIGINT（sun.misc.Signal）
 #   jdk.charsets     — 完整字符集支持（GBK / GB18030 等中文页面与脚本输出）
-#   jdk.zipfs        — jar:// FileSystemProvider（Playwright 从 fat jar 释放驱动脚本必需）
-BASE_MODULES="java.base,java.logging,java.sql,jdk.httpserver,jdk.crypto.ec,jdk.unsupported,jdk.charsets,jdk.zipfs"
+BASE_MODULES="java.base,java.logging,java.sql,jdk.httpserver,jdk.crypto.ec,jdk.unsupported,jdk.charsets"
 
 usage() {
     sed -n '2,35p' "$0" | sed 's/^# \{0,1\}//'
@@ -674,7 +673,6 @@ DIST_HOME=$(cd "$BIN_DIR/.." && pwd)
 
 JAVA_BIN="$DIST_HOME/runtime/bin/java"
 JAR="$DIST_HOME/lib/cordis-java.jar"
-MIN_NODE_MAJOR=18
 
 note() {
     printf '[cordis] %s\n' "$*" >&2
@@ -776,7 +774,7 @@ load_config() {
             root|memory|skills)
                 CONFIG_ARGS+=("--$key" "$(expand_home "$value")")
                 ;;
-            browser-channel|cdp-chrome|cdp-remote)
+            cdp-chrome|cdp-remote)
                 CONFIG_ARGS+=("--$key" "$value")
                 ;;
             allow-host|allow-exec)
@@ -787,7 +785,7 @@ load_config() {
                 done
                 set +f
                 ;;
-            allow-write|debug|enable-http|enable-browser|browser-headful|enable-cdp|cdp-headful|exec-approve|no-compact)
+            allow-write|debug|enable-http|enable-cdp|cdp-headful|exec-approve|no-compact)
                 if is_true "$value"; then
                     CONFIG_ARGS+=("--$key")
                 elif ! is_false "$value"; then
@@ -834,42 +832,6 @@ if [ ${#REST_ARGS[@]} -gt 0 ]; then
     done
 fi
 
-NEED_NODE=0
-for arg in ${RUN_ARGS[@]+"${RUN_ARGS[@]}"}; do
-    if [ "$arg" = "--enable-browser" ]; then
-        NEED_NODE=1
-        break
-    fi
-done
-
-node_major() {
-    "$1" -v 2>/dev/null | sed 's/^v//' | cut -d. -f1
-}
-
-usable_node() {
-    [ -n "${1:-}" ] && [ -x "$1" ] || return 1
-    local major
-    major=$(node_major "$1")
-    [ -n "$major" ] && [ "$major" -ge "$MIN_NODE_MAJOR" ]
-}
-
-pick_node() {
-    local candidate
-    for candidate in "${PLAYWRIGHT_NODEJS_PATH:-}" \
-                     "$DIST_HOME/lib/node" \
-                     "$(command -v node 2>/dev/null || true)" \
-                     /opt/homebrew/bin/node \
-                     /usr/local/bin/node \
-                     ${NVM_DIR:-$HOME/.nvm}/versions/node/*/bin/node
-    do
-        if usable_node "$candidate"; then
-            printf '%s\n' "$candidate"
-            return 0
-        fi
-    done
-    return 1
-}
-
 JVM_EXTRA=()
 RUNTIME_MAJOR=$("$JAVA_BIN" -version 2>&1 | head -1 | sed -E 's/.*"([0-9]+).*/\1/')
 case "$RUNTIME_MAJOR" in
@@ -883,23 +845,6 @@ esac
 
 if [ -n "$CONFIG_USED" ] && [ -n "${CORDIS_VERBOSE:-}" ]; then
     note "配置：${CONFIG_USED}（${#CONFIG_ARGS[@]} 个参数，命令行优先）"
-fi
-
-if [ "$NEED_NODE" -eq 1 ]; then
-    if NODE=$(pick_node); then
-        export PLAYWRIGHT_NODEJS_PATH="$NODE"
-        if [ -n "${CORDIS_VERBOSE:-}" ]; then
-            note "node: ${NODE}（$(node_major "$NODE").x）"
-        fi
-    else
-        BUNDLE=$(ls "$DIST_HOME"/lib/driver-bundle-*.jar 2>/dev/null | head -1 || true)
-        if [ -n "$BUNDLE" ]; then
-            note "未找到 node，退回 driver-bundle classpath 方式（首次解压约 9s）"
-            exec "$JAVA_BIN" ${JVM_EXTRA[@]+"${JVM_EXTRA[@]}"} ${JAVA_OPTS:-} \
-                -cp "$JAR:$BUNDLE" cordis.app.Launcher ${RUN_ARGS[@]+"${RUN_ARGS[@]}"}
-        fi
-        fail "启用 --enable-browser 需要 node >= ${MIN_NODE_MAJOR}；改用 --enable-cdp 可直接复用本机 Chrome 无需 node"
-    fi
 fi
 
 exec "$JAVA_BIN" ${JVM_EXTRA[@]+"${JVM_EXTRA[@]}"} ${JAVA_OPTS:-} \
@@ -1016,7 +961,7 @@ for /f "tokens=* delims= " %%Y in ("!V!") do set "V=%%Y"
 :trim_v_end
 if defined V if "!V:~-1!"==" " set "V=!V:~0,-1!" & goto :trim_v_end
 
-for %%P in (port bind root memory skills model base-url max-steps max-tokens exec-timeout browser-channel cdp-chrome cdp-remote compact-keep-head compact-keep-tail compact-trigger-turns compact-trigger-chars) do (
+for %%P in (port bind root memory skills model base-url max-steps max-tokens exec-timeout cdp-chrome cdp-remote compact-keep-head compact-keep-tail compact-trigger-turns compact-trigger-chars) do (
     if /I "!K!"=="%%P" (
         set "CONFIG_ARGS=!CONFIG_ARGS! --%%P "!V!""
         exit /b 0
@@ -1031,7 +976,7 @@ for %%M in (allow-host allow-exec) do (
         exit /b 0
     )
 )
-for %%B in (allow-write debug enable-http enable-browser browser-headful enable-cdp cdp-headful exec-approve no-compact) do (
+for %%B in (allow-write debug enable-http enable-cdp cdp-headful exec-approve no-compact) do (
     if /I "!K!"=="%%B" (
         if /I "!V!"=="true" set "CONFIG_ARGS=!CONFIG_ARGS! --%%B"
         if /I "!V!"=="1" set "CONFIG_ARGS=!CONFIG_ARGS! --%%B"
@@ -1150,8 +1095,7 @@ cordis-java ${VERSION} (${TARGET_ID}) 免安装绿色包
    cordis --version
 
 5. 关于浏览器
-   - 推荐使用 --enable-cdp（直连本机 Chrome / Chromium / Edge，无需 node）。
-   - 如需 Playwright 引擎（--enable-browser），本机需有 node >= 18。
+   - 加 --enable-cdp 即可直连本机 Chrome / Chromium / Edge（无需 node），或用 --cdp-remote 连接外部浏览器。
 EOF
 fi
 

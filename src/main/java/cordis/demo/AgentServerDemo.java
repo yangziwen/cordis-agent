@@ -774,8 +774,8 @@ public final class AgentServerDemo {
     }
 
     /**
-     * 浏览器工具在<b>正式装配</b>（{@code AgentServer.start()}）下的可见性与
-     * 可用性：默认不挂；显式开启后八个工具出现，且真能渲染页面（打开自己的
+     * 纯 CDP 浏览器工具在<b>正式装配</b>（{@code AgentServer.start()}）下的可见性与
+     * 可用性：默认不挂；显式开启后八个 {@code cdp_*} 工具出现，且真能渲染页面（打开自己的
      * {@code /health}，从快照里读到 JSON 文本）——装配层与能力层不是两张皮。
      */
     private static int runBrowserSelftest(Path root) throws Exception {
@@ -784,10 +784,10 @@ public final class AgentServerDemo {
         AgentServer plain = new AgentServer(selftestConfig(root.resolve("no-browser"))).start();
         try {
             JsonNode health = call("http://127.0.0.1:" + plain.port() + "/health", "GET", null);
-            boolean disabledOk = "disabled".equals(health.path("browser").asText())
-                    && !toolList(health).contains("browser_open");
+            boolean disabledOk = "disabled".equals(health.path("cdpBrowser").asText())
+                    && !toolList(health).contains("cdp_open");
             System.out.println("   " + (disabledOk ? "[PASS]" : "[FAIL]")
-                    + " 未开启浏览器 → browser=" + health.path("browser").asText()
+                    + " 未开启浏览器 → cdpBrowser=" + health.path("cdpBrowser").asText()
                     + ", " + health.path("tools").size() + " tools");
             if (!disabledOk) {
                 failures++;
@@ -798,30 +798,31 @@ public final class AgentServerDemo {
 
         AgentServer server = new AgentServer(selftestConfig(root.resolve("with-browser"))
                 .httpAccess(HttpAccessPolicy.hosts("127.0.0.1"))
-                .browser(true)).start();
+                .cdpBrowser(true)).start();
         try {
             String base = "http://127.0.0.1:" + server.port();
             JsonNode health = call(base + "/health", "GET", null);
-            int browserTools = 0;
+            int cdpTools = 0;
             for (String name : toolList(health)) {
-                if (name.startsWith("browser_")) {
-                    browserTools++;
+                if (name.startsWith("cdp_")) {
+                    cdpTools++;
                 }
             }
-            boolean enabledOk = "enabled".equals(health.path("browser").asText())
-                    && "allowlist".equals(health.path("browserScope").asText())
-                    && browserTools == 8
-                    && health.path("browserPages").asInt() == 0;
+            boolean enabledOk = "enabled".equals(health.path("cdpBrowser").asText())
+                    && "allowlist".equals(health.path("cdpScope").asText())
+                    && "local".equals(health.path("cdpMode").asText())
+                    && cdpTools == 8
+                    && health.path("cdpPages").asInt() == 0;
             System.out.println("   " + (enabledOk ? "[PASS]" : "[FAIL]")
-                    + " --enable-browser → browser=" + health.path("browser").asText()
-                    + ", scope=" + health.path("browserScope").asText()
-                    + ", " + browserTools + " browser tools");
+                    + " --enable-cdp → cdpBrowser=" + health.path("cdpBrowser").asText()
+                    + ", scope=" + health.path("cdpScope").asText()
+                    + ", " + cdpTools + " cdp tools");
             if (!enabledOk) {
                 failures++;
             }
 
             // 端到端：拿正式装配出来的工具真的开一次页面（白名单内 = 自己）
-            Tool open = findTool(server.context().get("agent.tools"), "browser_open");
+            Tool open = findTool(server.context().get("agent.tools"), "cdp_open");
             long begin = System.currentTimeMillis();
             JsonNode opened = JSON.readTree(open.run("{\"url\":\"" + base
                     + "/health\",\"waitMs\":300}"));
@@ -829,7 +830,7 @@ public final class AgentServerDemo {
             String content = opened.path("text").asText() + opened.path("snapshot").asText();
             boolean renderOk = content.contains("status") && content.contains("ok");
             System.out.println("   " + (renderOk ? "[PASS]" : "[FAIL]")
-                    + " browser_open 渲染自己的 /health → " + elapsed + "ms, "
+                    + " cdp_open 渲染自己的 /health → " + elapsed + "ms, "
                     + content.length() + " chars");
             if (!renderOk) {
                 failures++;
@@ -840,14 +841,14 @@ public final class AgentServerDemo {
 
         // 没有白名单时工具也在，但导航一律被拒：/health 必须能把这件事说出来
         AgentServer deny = new AgentServer(selftestConfig(root.resolve("browser-denied"))
-                .browser(true)).start();
+                .cdpBrowser(true)).start();
         try {
             JsonNode health = call("http://127.0.0.1:" + deny.port() + "/health", "GET", null);
-            boolean denyOk = "enabled".equals(health.path("browser").asText())
-                    && "deny-all".equals(health.path("browserScope").asText());
+            boolean denyOk = "enabled".equals(health.path("cdpBrowser").asText())
+                    && "deny-all".equals(health.path("cdpScope").asText());
             System.out.println("   " + (denyOk ? "[PASS]" : "[FAIL]")
-                    + " 无白名单 → browser=" + health.path("browser").asText()
-                    + ", scope=" + health.path("browserScope").asText());
+                    + " 无白名单 → cdpBrowser=" + health.path("cdpBrowser").asText()
+                    + ", scope=" + health.path("cdpScope").asText());
             if (!denyOk) {
                 failures++;
             }

@@ -24,7 +24,7 @@ final class CdpSnapshotTool implements Tool {
     @Override
     public String description() {
         return "用 CDP 引擎重新获取某个页面当前的无障碍树快照（页面自己刷新了、"
-                + "或者最后一次操作没返回快照时用）。若同时提供 browser_* 工具，默认优先用 browser_snapshot。";
+                + "或者最后一次操作没返回快照时用）。";
     }
 
     @Override

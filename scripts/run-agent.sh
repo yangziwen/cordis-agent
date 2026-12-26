@@ -1,14 +1,6 @@
 #!/usr/bin/env bash
 #
-# cordis-java 的启动包装：把「浏览器依赖」「主类」「配置来源」这些易错细节收在一处。
-#
-# fat jar 里没有 Playwright 驱动需要的 node，直接 `java -jar ... --enable-browser`
-# 只会报 Failed to create driver。本脚本按以下顺序找一个可用的 node：
-#   1. 环境变量 PLAYWRIGHT_NODEJS_PATH（已显式指定就用它）；
-#   2. <脚本目录>/lib/node（install-browser-deps.sh 提取出来的那个）；
-#   3. 系统 node（PATH、Homebrew、nvm，要求 >= 18）；
-#   4. <脚本目录>/lib/driver-bundle-*.jar（退化成 classpath 方式，能跑但每次解压 218MB）；
-# 都找不到就报错并提示先跑 install-browser-deps.sh。
+# cordis-java 的启动包装：把「jar 定位」「配置文件解析」「命令行优先级」收在一处。
 #
 # 配置来源（优先级由高到低，同名的以后者为准）：
 #   1. 命令行参数        ./run-agent.sh server --port 9000
@@ -22,7 +14,7 @@
 #   ./run-agent.sh server --config /tmp/x.cfg  # 指定配置文件（也可用 CORDIS_CONFIG）
 #   ./run-agent.sh server --no-config          # 忽略配置文件
 #   ./run-agent.sh cli                         # cli 选项集不同，不读配置文件
-#   JAVA_OPTS="-Xmx1g" ./run-agent.sh server --enable-browser
+#   JAVA_OPTS="-Xmx1g" ./run-agent.sh server --enable-cdp --allow-host '*'
 #
 # cordis.config 格式：一行一个 key=value，# 开头整行注释（不支持行尾注释），
 # 键名就是命令行参数去掉 -- 的部分；布尔项写 true/false，false 等同于不传：
@@ -34,11 +26,9 @@
 #   base-url = https://api.deepseek.com
 #   allow-host = *.corp.com, api.example.com    # 可逗号分隔，也可写成多行；http 与浏览器共用的白名单
 #   enable-http = true                          # 装配 http 工具（不写则不装配；单独写=全拒，配 allow-host 放行）
-#   enable-browser = true
-#   browser-channel =                # 留空 = 用 Playwright 自带的 chromium
-#   enable-cdp = true                # 第二套纯 CDP 引擎（cdp_* 工具），可与 enable-browser 同开
-#   cdp-chrome =                     # 留空 = 自动探测本机 Chrome/Chromium/Edge
-#   cdp-remote =                     # 连外部已运行的浏览器 CDP（如 http://browser:9222 或 ws://...）；与 cdp-chrome / cdp-headful 互斥
+#   enable-cdp = true                           # 纯 CDP 浏览器引擎（cdp_* 工具，直连本机或远程 Chrome，无需 node）
+#   cdp-chrome =                                # 留空 = 自动探测本机 Chrome/Chromium/Edge
+#   cdp-remote =                                # 连外部已运行的浏览器 CDP（如 http://browser:9222 或 ws://...）；与 cdp-chrome / cdp-headful 互斥
 #   allow-write = true
 #   debug = true
 #
@@ -46,7 +36,6 @@ set -euo pipefail
 
 HERE=$(cd "$(dirname "$0")" && pwd)
 JAR=${CORDIS_JAR:-$HERE/cordis-java.jar}
-MIN_NODE_MAJOR=18
 
 # 在仓库里直接跑（脚本在 scripts/、胖包在 target/）时，不必每次显式导出 CORDIS_JAR
 if [ ! -f "$JAR" ] && [ -z "${CORDIS_JAR:-}" ] && [ -f "$HERE/../target/cordis-java.jar" ]
@@ -162,10 +151,6 @@ load_config()
             root|memory|skills)
                 CONFIG_ARGS+=("--$key" "$(expand_home "$value")")
                 ;;
-            browser-channel)
-                # 空值是合法配置：表示用 Playwright 自带的 chromium
-                CONFIG_ARGS+=("--browser-channel" "$value")
-                ;;
             cdp-chrome)
                 # 空值是合法配置：表示自动探测本机 Chrome/Chromium/Edge
                 CONFIG_ARGS+=("--cdp-chrome" "$value")
@@ -193,7 +178,7 @@ load_config()
                 done
                 set +f
                 ;;
-            allow-write|debug|enable-http|enable-browser|browser-headful|enable-cdp|cdp-headful|exec-approve|no-compact)
+            allow-write|debug|enable-http|enable-cdp|cdp-headful|exec-approve|no-compact)
                 if is_true "$value"
                 then
                     CONFIG_ARGS+=("--$key")
@@ -263,56 +248,4 @@ then
     note "配置：${CONFIG_USED}（${#CONFIG_ARGS[@]} 个参数，命令行参数优先）"
 fi
 
-# ---------- node 探测 ----------
-
-node_major()
-{
-    "$1" -v 2>/dev/null | sed 's/^v//' | cut -d. -f1
-}
-
-usable_node()
-{
-    [ -n "${1:-}" ] && [ -x "$1" ] || return 1
-    local major
-    major=$(node_major "$1")
-    [ -n "$major" ] && [ "$major" -ge "$MIN_NODE_MAJOR" ]
-}
-
-pick_node()
-{
-    local candidate
-    for candidate in "${PLAYWRIGHT_NODEJS_PATH:-}" \
-                     "$HERE/lib/node" \
-                     "$(command -v node 2>/dev/null || true)" \
-                     /opt/homebrew/bin/node \
-                     /usr/local/bin/node \
-                     ${NVM_DIR:-$HOME/.nvm}/versions/node/*/bin/node
-    do
-        if usable_node "$candidate"
-        then
-            printf '%s\n' "$candidate"
-            return 0
-        fi
-    done
-    return 1
-}
-
-if NODE=$(pick_node)
-then
-    export PLAYWRIGHT_NODEJS_PATH="$NODE"
-    if [ -n "${CORDIS_VERBOSE:-}" ]
-    then
-        note "node: ${NODE}（$(node_major "$NODE").x）"
-    fi
-    exec java ${JAVA_OPTS:-} -jar "$JAR" ${RUN_ARGS[@]+"${RUN_ARGS[@]}"}
-fi
-
-# 退路：lib 里放了整个 driver-bundle，用 classpath 方式让 Playwright 自己解压
-BUNDLE=$(ls "$HERE"/lib/driver-bundle-*.jar 2>/dev/null | head -1 || true)
-if [ -n "$BUNDLE" ]
-then
-    note "没有可用的 node，改用 classpath 方式（$(basename "$BUNDLE")，每次启动解压约 218MB，慢 9s 左右）"
-    exec java ${JAVA_OPTS:-} -cp "$JAR:$BUNDLE" cordis.app.Launcher ${RUN_ARGS[@]+"${RUN_ARGS[@]}"}
-fi
-
-fail "没有找到 Playwright 驱动需要的 node（>= ${MIN_NODE_MAJOR}）。先执行 scripts/install-browser-deps.sh --dist \"$HERE\" 安装"
+exec java ${JAVA_OPTS:-} -jar "$JAR" ${RUN_ARGS[@]+"${RUN_ARGS[@]}"}

@@ -52,7 +52,7 @@ final class AdaptiveLlm implements LlmClient {
 验证分两层互补：
 
 - **核心模块单元测试（`mvn test`）**：基于 JUnit 4 + Surefire，覆盖内核、能力层、模型 wire、HTTP 安全、Kit 套装、记忆压缩与 CLI 参数解析共 12 个测试套件（38 条用例，无外网/浏览器依赖，秒级跑完），负责日常重构与 IDE / CI 快速回归；
-- **端到端 demo 回归**：16 个带 `main` 的可执行 demo（其中 15 个可离线运行，另 `OpenAiAgentDemo` 需要真实 API Key；8 个核心回归 demo 内含 `[PASS]` / `[FAIL]` 断言与非零退出码），负责覆盖 `AgentServer`、Playwright / CDP 浏览器与多会话并发等端到端装配场景，同时兼作教学示例代码：
+- **端到端 demo 回归**：15 个带 `main` 的可执行 demo（其中 14 个可离线运行，另 `OpenAiAgentDemo` 需要真实 API Key；7 个核心回归 demo 内含 `[PASS]` / `[FAIL]` 断言与非零退出码），负责覆盖 `AgentServer`、纯 CDP 浏览器与多会话并发等端到端装配场景，同时兼作教学示例代码：
 
 ```bash
 # 快速核心单测
@@ -61,12 +61,12 @@ mvn test
 # 端到端 demo 批量回归
 for d in LifecycleDemo TenantDemo HttpDemo SqliteDemo SseDemo AgentDemo MemoryDemo \
          AgentHardeningDemo FsAgentDemo SkillAgentDemo ShellDemo AgentServerDemo HttpToolDemo \
-         BrowserToolDemo CdpBrowserToolDemo; do
+         CdpBrowserToolDemo; do
   java -cp target/cordis-java.jar cordis.demo.$d > /dev/null 2>&1 && echo "$d ok" || echo "$d FAILED"
 done
 ```
 
-`BrowserToolDemo` 需要 node：fat jar 不包含它，先跑一次 `./scripts/install-browser-deps.sh --dist target` 并设置 `PLAYWRIGHT_NODEJS_PATH`（若系统 PATH 里已有 node >= 18 可直接复用）。`CdpBrowserToolDemo` 不需要 node，只要本机有 Chrome / Chromium / Edge。
+`CdpBrowserToolDemo` 与 `AgentServerDemo` 均不需要 node，只要本机有 Chrome / Chromium / Edge 即可。
 
 保留这批 demo 而不是全拆成单测，有三条现实理由：
 
@@ -86,7 +86,7 @@ done
 | `ShellDemo` | argv 不经 shell、禁内联代码、沙箱、环境清洗、超时杀进程树、输出截断 |
 | `AgentServerDemo` | `/health`、流式 `delta` 透传、上下文压缩五态、记忆库路径隔离与写删防护、HTTP/浏览器/命令执行/人审装配与策略、三会话并发隔离（38 条断言） |
 | `HttpToolDemo` | 白名单、重定向逐跳、截断、二进制 |
-| `BrowserToolDemo` / `CdpBrowserToolDemo` | Playwright 与纯 CDP 双引擎的 open→ref→type→click 闭环、`file://` 与白名单拒绝 |
+| `CdpBrowserToolDemo` | 纯 CDP 浏览器的 open→ref→type→click 闭环、弹窗自动处理、`file://` 与白名单拒绝 |
 
 ## 13.4 从零实现的顺序
 

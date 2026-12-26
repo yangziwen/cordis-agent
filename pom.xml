@@ -6,7 +6,7 @@
 
     <groupId>io.github.yangziwen</groupId>
     <artifactId>cordis-java</artifactId>
-    <version>1.0.4</version>
+    <version>1.0.5-SNAPSHOT</version>
     <packaging>jar</packaging>
 
     <name>cordis-java</name>
@@ -109,23 +109,6 @@
             <version>2.17.2</version>
         </dependency>
 
-        <!--
-            Playwright（无头浏览器）：只给 cordis.browser 能力层用，内核与 agent
-            包不依赖它。1.65.1 官方要求 Java 8+，主 pom 仍是 source/target 8。
-
-            代价必须知道：
-            - driver-bundle 这个 jar 有 229MB（内含 node 与 playwright driver），
-              会拖慢构建与镜像，别把它打进 fat jar；
-            - 首次运行会下载浏览器二进制（chromium ~192MB + headless shell ~101MB）。
-              生产镜像要预装并设 PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1，否则启动时会
-              联网下载（而且是全部浏览器，不只是 chromium）。
-        -->
-        <dependency>
-            <groupId>com.microsoft.playwright</groupId>
-            <artifactId>playwright</artifactId>
-            <version>1.65.1</version>
-        </dependency>
-
         <!-- 单元测试（仅 test scope，不进入 fat jar / 主 artifact） -->
         <dependency>
             <groupId>junit</groupId>
@@ -154,10 +137,6 @@
                 - 因为不替换主 artifact，不会再生出 original-cordis-java-<version>.jar
                   这种中间文件，瘦 jar 保留原本的带版本名字。
 
-                - driver-bundle 必须排除（229MB，Playwright 之所以不用 shade 的原因）：
-                  排除后 enable-browser 选项不可用（运行时缺驱动会报错），其余能力
-                  （fs / sqlite / http / skill / 模型循环）全部自包含；
-                  需要浏览器时仍用 classpath 方式跑。
                 - ServicesResourceTransformer 合并 META-INF/services：slf4j 2.x 用
                   ServiceLoader 找 provider，sqlite-jdbc 也注册 java.sql.Driver；
                   多 jar 合并成 fat jar 时这些描述文件必须拼接而不是互相覆盖。
@@ -177,11 +156,6 @@
                             <!-- 可执行 jar 固定叫 cordis-java.jar；瘦 jar 保留 cordis-java-<version>.jar -->
                             <outputFile>${project.build.directory}/cordis-java.jar</outputFile>
                             <createDependencyReducedPom>false</createDependencyReducedPom>
-                            <artifactSet>
-                                <excludes>
-                                    <exclude>com.microsoft.playwright:driver-bundle</exclude>
-                                </excludes>
-                            </artifactSet>
                             <transformers>
                                 <transformer implementation="org.apache.maven.plugins.shade.resource.ManifestResourceTransformer">
                                     <mainClass>cordis.app.Launcher</mainClass>

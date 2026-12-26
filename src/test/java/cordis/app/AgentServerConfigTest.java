@@ -29,7 +29,6 @@ public class AgentServerConfigTest {
         assertFalse(cfg.debug());
         assertFalse(cfg.httpEnabled());
         assertNull(cfg.httpPolicy());
-        assertFalse(cfg.browser());
         assertFalse(cfg.cdpBrowser());
         assertNull(cfg.execPolicy());
         assertNull(cfg.memory());

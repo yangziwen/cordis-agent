@@ -24,7 +24,7 @@ final class CdpPressTool implements Tool {
     @Override
     public String description() {
         return "用 CDP 引擎在当前焦点上按一个键（Enter、Tab、Escape、ArrowDown、PageDown 等），"
-                + "返回操作后的新快照。若同时提供 browser_* 工具，默认优先用 browser_press。";
+                + "返回操作后的新快照。";
     }
 
     @Override

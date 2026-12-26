@@ -22,7 +22,7 @@ graph TD
   App["应用层<br/>把 loop 装进 HTTP"]
   Adapt["适配层<br/>参数解析 + 结果塑形"]
   Agent["编排层<br/>loop"]
-  Cap["能力层<br/>fs · sqlite · http · browser(playwright/cdp) · shell · skill"]
+  Cap["能力层<br/>fs · sqlite · http · browser(cdp) · shell · skill"]
   Core["内核"]
 
   App --> Adapt
@@ -137,8 +137,7 @@ if (!anchor.toRealPath().startsWith(root)) { throw } // 真实路径校验
 | 文件 | `filesystem` | `readSync` / `writeSync` / `grepSync` | 沙箱、审批、上限、原子写 |
 | SQLite | `sqlite` | `execute` / `query` / `transaction` | 两段式初始化、共享连接（写锁在上层 `MemoryService`） |
 | HTTP | `http` | `get` / `postJson` / `stream` | 原生异步、SSE 增量解析（模型出网逐跳白名单由适配层 `HttpCaller` 施加） |
-| 浏览器（Playwright） | `browser` | `openSync` / `snapshotSync` / `clickSync` | Playwright、按 `ref` 操作、导航白名单 |
-| 浏览器（纯 CDP） | `cdp.browser` | `openSync` / `snapshotSync` / `clickSync` | 直连 CDP WebSocket、不依赖 node/Playwright、支持远程浏览器 |
+| 浏览器（纯 CDP） | `cdp.browser` | `openSync` / `snapshotSync` / `clickSync` | 直连 CDP WebSocket、按 `ref` 操作、导航白名单、不依赖 node、支持远程浏览器 |
 | 命令执行 | `shell` | `runSync` | argv 不经 shell、工作区脚本沙箱、环境清洗、超时杀进程树、人审板 |
 | 技能 | `skills` | `list` / `systemSection` / `bodySync` | 清单常驻、正文窗口 |
 

@@ -151,7 +151,7 @@ flowchart TD
 | 形态 | 例子 | 特点 |
 |---|---|---|
 | 薄封装 | `read_file`、`list_dir` | 解析参数 → 调 `*Sync` → 塑形 JSON |
-| 带策略 | `http_get`、`browser_*`、`cdp_*`、`run_script` | HTTP 逐跳白名单校验；浏览器校验导航前与重定向后最终 URL；命令执行校验程序白名单、脚本沙箱与可选人审 |
+| 带策略 | `http_get`、`cdp_*`、`run_script` | HTTP 逐跳白名单校验；浏览器校验导航前与重定向后最终 URL；命令执行校验程序白名单、脚本沙箱与可选人审 |
 | 带自纠错 | `use_skill` | 名字拼错时返回可用列表，让模型自己改 |
 
 第三种值得单独说。`use_skill("markdown-writter")` 会失败，但错误文本里带上 `available: markdown-writer, pdf, ...`，模型下一轮就能自己改对。**把纠错信息设计进错误消息**，能显著减少无效轮次——这也是为什么错误必须是结构化的文本而不是堆栈。

@@ -24,7 +24,7 @@ final class CdpWaitTool implements Tool {
     @Override
     public String description() {
         return "用 CDP 引擎等待一段时间后重新获取快照。页面内容异步加载、点完按钮结果还没出现时用；"
-                + "单次上限 60 秒。若同时提供 browser_* 工具，默认优先用 browser_wait。";
+                + "单次上限 60 秒。";
     }
 
     @Override

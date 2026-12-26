@@ -9,11 +9,7 @@ import cordis.browser.PageSnapshot;
 import cordis.browser.cdp.CdpBrowserService;
 
 /**
- * {@code cdp_open}：用纯 CDP 引擎打开网页，返回首屏快照。
- *
- * <p>与 {@code browser_open} 返回形态一致（带 {@code [ref=eN]} 的无障碍树），
- * 区别只是引擎：这里直连 Chrome DevTools Protocol，不经过 Playwright / node。
- * 若环境同时提供 {@code browser_*} 工具，默认优先用 {@code browser_*}。
+ * {@code cdp_open}：用纯 CDP 引擎打开网页，返回带 {@code [ref=eN]} 的无障碍树首屏快照。
  */
 final class CdpOpenTool implements Tool {
 
@@ -30,10 +26,9 @@ final class CdpOpenTool implements Tool {
 
     @Override
     public String description() {
-        return "用纯 CDP 引擎（直连 Chrome DevTools Protocol，不经 Playwright）打开网页，"
+        return "用纯 CDP 浏览器引擎（直连 Chrome DevTools Protocol）打开网页，"
                 + "返回页面标题、地址和带 [ref=eN] 的无障碍树快照。"
-                + "只有白名单内的 http/https 地址能打开。"
-                + "若同时提供 browser_* 工具，默认优先用 browser_open，除非用户明确要求用 cdp_*。";
+                + "只有白名单内的 http/https 地址能打开。";
     }
 
     @Override

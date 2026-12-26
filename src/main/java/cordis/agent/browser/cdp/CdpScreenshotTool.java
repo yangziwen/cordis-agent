@@ -25,7 +25,7 @@ final class CdpScreenshotTool implements Tool {
     @Override
     public String description() {
         return "用 CDP 引擎给当前页面截图并保存到工作区，返回文件路径。"
-                + "若同时提供 browser_* 工具，默认优先用 browser_screenshot。";
+                + "";
     }
 
     @Override

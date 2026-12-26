@@ -50,9 +50,9 @@
 ```mermaid
 graph TD
   App["应用层<br/>Launcher · HTTP + SSE · CLI"]
-  Adapt["适配层与套装<br/>工具（fs / http / browser / cdp / skill / shell）· kit · llm wire"]
+  Adapt["适配层与套装<br/>工具（fs / http / cdp / skill / shell）· kit · llm wire"]
   Agent["编排层<br/>loop · 工具表 · 记忆 · 会话"]
-  Cap["能力层<br/>文件 · SQLite · HTTP · 浏览器（Playwright / CDP）· 技能 · 命令执行"]
+  Cap["能力层<br/>文件 · SQLite · HTTP · 浏览器（纯 CDP）· 技能 · 命令执行"]
   Core["内核<br/>Context · Fiber · Registry · Scheduler · Promise · Events"]
 
   App --> Adapt

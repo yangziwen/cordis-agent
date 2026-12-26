@@ -51,7 +51,7 @@ fibers.add(ctx.registry.use(HttpKitPlugin.INSTANCE,
         Maps.of("policy", config.httpPolicy(), ...)).await().join());
 ```
 
-同一个理由支撑了浏览器工具（`--enable-browser` / `--enable-cdp`）与命令执行工具（`--allow-exec`）的默认不装配。这些决定的首要理由是安全（第十一章），但在预算上同样成立：**高风险可选能力默认不装配，顺便省掉了它的声明成本**。（注：文件写/删工具 `write_file`/`edit_file`/`delete_file` 仍随 `FileSystemTools` 一起注册，默认只读是在执行时由 `ApprovalGate.denyAll()` 拦截。）
+同一个理由支撑了浏览器工具（`--enable-cdp`）与命令执行工具（`--allow-exec`）的默认不装配。这些决定的首要理由是安全（第十一章），但在预算上同样成立：**高风险可选能力默认不装配，顺便省掉了它的声明成本**。（注：文件写/删工具 `write_file`/`edit_file`/`delete_file` 仍随 `FileSystemTools` 一起注册，默认只读是在执行时由 `ApprovalGate.denyAll()` 拦截。）
 
 顺带一个副作用：工具越少，模型选错的概率越低。这是少数「省钱和省心同向」的优化。
 
@@ -118,7 +118,7 @@ flowchart TD
 | `filesystem.readSync` | 2MB | 拒绝 |
 | `filesystem.writeSync` | 1MB | 拒绝 |
 | `http_get` 响应 | 64KB | 截断并标记 `truncated: true` |
-| `browser` / `cdp` 快照 | 无障碍树（默认硬上限 `12000` 字符） | 头 70% + 尾 30% 截断并标记 `truncated: true`，不是 `innerHTML` |
+| `cdp_*` 浏览器快照 | 无障碍树（默认硬上限 `12000` 字符） | 头 70% + 尾 30% 截断并标记 `truncated: true`，不是 `innerHTML` |
 | `run_script` 输出 | stdout / stderr 各 `32KB` | 读完即弃并标记 `truncated: true` |
 
 两条设计经验：
@@ -137,7 +137,7 @@ flowchart TD
   - button "搜索" [ref=e3]
 ```
 
-**同样的信息量，两个数量级的成本差**。模型后续只需调用 `browser_type(ref="e2", text="北京天气")` 和 `browser_click(ref="e3")`，完全不用编脆弱的 CSS 选择器——既省 token，又显著降低定位失败率。本仓库里的两套浏览器引擎（Playwright 与不依赖 node 的纯 CDP 引擎）共享完全一致的 `PageSnapshot` 与 `[ref=eN]` 契约，差异只在于底层协议。
+**同样的信息量，两个数量级的成本差**。模型后续只需调用 `cdp_type(ref="e2", text="北京天气")` 和 `cdp_click(ref="e3")`，完全不用编脆弱的 CSS 选择器——既省 token，又显著降低定位失败率。本仓库采用纯 CDP WebSocket 直连 Chrome（无需 node）从 `Accessibility.getFullAXTree` 重建无障碍树并保持会话级稳定 `[ref=eN]`。
 
 ## 10.6 杠杆五：长会话滚动压缩（头尾原文 + 中间 AI 摘要）
 
@@ -219,7 +219,7 @@ java -cp target/cordis-java.jar cordis.demo.AgentServerDemo
 ```
 
 - `SkillAgentDemo`：验证技能清单注入与 8KB 窗口续读；
-- `CdpBrowserToolDemo`（需本机 Chrome，或用需 node 的 `BrowserToolDemo`）：验证无障碍树 `[ref=eN]` 快照与交互闭环；
+- `CdpBrowserToolDemo`（需本机 Chrome / Chromium / Edge，无需 node）：验证无障碍树 `[ref=eN]` 快照与交互闭环；
 - `AgentServerDemo`：验证上下文滚动压缩 5 条断言（轮数触发、复用摘要、滚动增量、`/history` 原文保留、字符阈值触发；对应源码：`cordis.agent.ContextCompactor`、`CompactionPolicy`）。
 
 ## 10.10 代价

@@ -26,7 +26,7 @@ final class CdpCloseTool implements Tool {
     public String description() {
         return "用 CDP 引擎关闭一个浏览器页面。任务完成后请关掉，否则页面会一直占着内存"
                 + "（服务端也有 LRU 上限，但别依赖它）。"
-                + "若同时提供 browser_* 工具，默认优先用 browser_close。";
+                + "";
     }
 
     @Override

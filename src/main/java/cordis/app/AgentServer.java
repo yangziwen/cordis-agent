@@ -100,12 +100,15 @@ import cordis.util.Maps;
  *   <li>{@code POST /chat} 加 {@code "stream":true}（或请求头
  *       {@code Accept: text/event-stream}）→ 逐帧
  *       {@code data: {type:step|delta|tool_start|tool|final|error,...}}</li>
+ *   <li>{@code GET /stream?session=<id>[&runId=<runId>]} → 断线续接正在运行的 SSE
+ *       流（先重放已缓冲事件，再实时续传；无活跃轮次时返回 204）</li>
  *   <li>{@code POST /reset} {"session":"..."} → 删除该会话的库内历史</li>
  *   <li>{@code POST /stop} {"session":"..."} → 打断该会话正在跑的一轮
  *       （{@code stopping:false} 表示当时没有在跑）；被打断的请求以
  *       {@code stopReason:CANCELLED} 收尾</li>
  *   <li>{@code POST /history} {"session":"..."} → 该会话的问答主干
- *       （qa=1：用户问题与模型终答；工具过程只存档、不在此返回）</li>
+ *       （qa=1：用户问题与模型终答；工具过程只存档、不在此返回；若当前有轮次在跑，
+ *       同步返回 {@code running:true}、{@code runId} 与 {@code activeMessage}）</li>
  * </ul>
  *
  * <h3>记忆与重启延续</h3>
@@ -304,6 +307,9 @@ public final class AgentServer implements AutoCloseable {
     /** 网页控制台字节；首次请求时从 classpath 读入，之后复用 */
     private volatile byte[] webBytes;
 
+    /** 流式轮次的内存态事件中心：把后台执行与单条 HTTP SSE 连接解耦，支持刷新续接 */
+    private final RunStreamHub runHub = new RunStreamHub(JSON);
+
     private Context ctx;
 
     private HttpServer http;
@@ -425,6 +431,7 @@ public final class AgentServer implements AutoCloseable {
             http.createContext("/", this::handleIndex);
             http.createContext("/health", this::handleHealth);
             http.createContext("/chat", this::handleChat);
+            http.createContext("/stream", this::handleStream);
             http.createContext("/reset", this::handleReset);
             http.createContext("/stop", this::handleStop);
             http.createContext("/history", this::handleHistory);
@@ -477,6 +484,8 @@ public final class AgentServer implements AutoCloseable {
             // 先放掉挂起的执行请求：worker 线程还卡在等审批，不唤醒就要等到超时
             approvals.close();
         }
+        // 唤醒并关闭所有挂在 /chat 或 /stream 上的 SSE 订阅方，避免关服卡住 HTTP 线程
+        runHub.closeAll();
         if (http != null) {
             http.stop(0);
         }
@@ -744,6 +753,7 @@ public final class AgentServer implements AutoCloseable {
             boolean cleared = false;
             if (!session.isEmpty()) {
                 cleared = sessions().resetSync(session);
+                runHub.clearRecent(session);
             }
             ObjectNode body = JSON.createObjectNode();
             body.put("session", session);
@@ -788,8 +798,43 @@ public final class AgentServer implements AutoCloseable {
     }
 
     /**
+     * 断线续接端点：{@code GET /stream?session=<id>[&runId=<runId>]}。
+     *
+     * <p>页面刷新或切回一个仍在跑的会话时，先重放本轮已缓冲的事件（连续 {@code delta}
+     * 已合并），再实时推送后续帧，直到 {@code final} / {@code error} 结束。
+     * 若该会话当前已无活跃 run（且 {@code runId} 不在最近结束缓存里），返回
+     * {@code 204 No Content}，提示前端直接回读 {@code /history}。
+     */
+    private void handleStream(HttpExchange exchange) {
+        if (!"GET".equalsIgnoreCase(exchange.getRequestMethod())) {
+            writeError(exchange, 405, "use GET");
+            return;
+        }
+        try {
+            String session = queryParam(exchange, "session").trim();
+            if (session.isEmpty()) {
+                writeError(exchange, 400, "missing \"session\"");
+                return;
+            }
+            String runId = queryParam(exchange, "runId").trim();
+            RunStreamHub.Run run = runHub.find(session, runId);
+            if (run == null) {
+                exchange.sendResponseHeaders(204, -1);
+                exchange.close();
+                return;
+            }
+            serveSse(exchange, run.subscribe());
+        } catch (Exception e) {
+            LOG.warn("stream attach failed", e);
+            writeError(exchange, 500, messageOf(e));
+        }
+    }
+
+    /**
      * 回放会话的问答主干（qa=1）：用户问题与模型终答逐条返回。
-     * 直接读库（与重启后 /chat 的加载同源）；工具过程行不在其中。
+     * 若该会话当前有流式轮次正在运行，则返回该轮次启动前的基线历史，
+     * 并附带 {@code running:true}、{@code runId} 与 {@code activeMessage}，
+     * 方便前端先铺好历史再通过 {@code GET /stream} 续接实时输出（不丢帧、不重复）。
      */
     private void handleHistory(HttpExchange exchange) {
         if (!"POST".equalsIgnoreCase(exchange.getRequestMethod())) {
@@ -800,9 +845,15 @@ public final class AgentServer implements AutoCloseable {
         try {
             JsonNode request = JSON.readTree(readBody(exchange));
             session = text(request, "session");
-            List<LlmMessage> history = session.isEmpty()
-                    ? new ArrayList<LlmMessage>()
-                    : sessions().historySync(session);
+            RunStreamHub.Run active = session.isEmpty() ? null : runHub.current(session);
+            List<LlmMessage> history;
+            if (session.isEmpty()) {
+                history = new ArrayList<LlmMessage>();
+            } else if (active != null) {
+                history = active.baseHistory();
+            } else {
+                history = sessions().historySync(session);
+            }
             ObjectNode body = JSON.createObjectNode();
             body.put("session", session);
             body.put("count", history.size());
@@ -812,6 +863,11 @@ public final class AgentServer implements AutoCloseable {
                 item.put("role", message.role);
                 item.put("content", message.content);
             }
+            body.put("running", active != null);
+            if (active != null) {
+                body.put("runId", active.runId());
+                body.put("activeMessage", active.userMessage());
+            }
             write(exchange, 200, JSON.writeValueAsBytes(body));
         } catch (Exception e) {
             LOG.warn("history failed, session={}", session, e);
@@ -820,8 +876,8 @@ public final class AgentServer implements AutoCloseable {
     }
 
     /**
-     * 会话列表：网页侧边栏用（id、首问标题、消息数、更新时间），最近活跃的在前。
-     * 与 /history 一样直接读库，不经过内存缓存——缓存只存历史内容，没有列表视图。
+     * 会话列表：网页侧边栏用（id、首问标题、消息数、更新时间、运行态），最近活跃的在前。
+     * 全新会话的首轮尚未落库时也会以 {@code running:true} 顶在最前，刷新页面不会消失。
      */
     private void handleSessions(HttpExchange exchange) {
         if (!"GET".equalsIgnoreCase(exchange.getRequestMethod()))
@@ -832,18 +888,48 @@ public final class AgentServer implements AutoCloseable {
         try
         {
             List<SessionInfo> all = sessions().listSync();
-            ObjectNode body = JSON.createObjectNode();
-            body.put("count", all.size());
-            ArrayNode items = body.putArray("sessions");
+            List<RunStreamHub.Run> activeRuns = runHub.activeSnapshot();
+            Set<String> persistedIds = new HashSet<String>();
             for (SessionInfo info : all)
             {
+                persistedIds.add(info.id);
+            }
+            Set<String> runningIds = new HashSet<String>();
+            for (RunStreamHub.Run run : activeRuns)
+            {
+                runningIds.add(run.session());
+            }
+            ObjectNode body = JSON.createObjectNode();
+            ArrayNode items = body.putArray("sessions");
+            Set<String> seen = new HashSet<String>();
+            for (RunStreamHub.Run run : activeRuns)
+            {
+                if (!persistedIds.contains(run.session()) && seen.add(run.session()))
+                {
+                    ObjectNode item = items.addObject();
+                    item.put("id", run.session());
+                    item.put("title", sessionTitle(run.userMessage()));
+                    item.put("createdAt", run.startedAt());
+                    item.put("updatedAt", run.startedAt());
+                    item.put("messages", 0);
+                    item.put("running", true);
+                }
+            }
+            for (SessionInfo info : all)
+            {
+                if (!seen.add(info.id))
+                {
+                    continue;
+                }
                 ObjectNode item = items.addObject();
                 item.put("id", info.id);
                 item.put("title", info.title);
                 item.put("createdAt", info.createdAt);
                 item.put("updatedAt", info.updatedAt);
                 item.put("messages", info.messageCount);
+                item.put("running", runningIds.contains(info.id));
             }
+            body.put("count", items.size());
             write(exchange, 200, JSON.writeValueAsBytes(body));
         } catch (Exception e)
         {
@@ -1214,9 +1300,9 @@ public final class AgentServer implements AutoCloseable {
     /** 一轮 run 里已发生的轮次与工具次数：取消时没有 AgentResult 可读，只能自己数 */
     private static final class RunTally {
 
-        int steps;
+        volatile int steps;
 
-        int toolCalls;
+        volatile int toolCalls;
 
     }
 
@@ -1287,84 +1373,145 @@ public final class AgentServer implements AutoCloseable {
         write(exchange, 200, JSON.writeValueAsBytes(body));
     }
 
-    /** SSE：过程事件立刻落 socket，最后一条 final 收尾 */
+    /**
+     * SSE：把后台执行交给 {@link RunStreamHub}，当前 HTTP 连接作为订阅方挂载上去。
+     * 即使客户端断开（如刷新页面），后台轮次照常跑完并落库，刷新后可通过
+     * {@code GET /stream} 无感续接。
+     */
     private void chatStream(HttpExchange exchange, String message, String session)
             throws Exception {
+        RunStreamHub.Run run = runHub.open(session, message, sessions().historySync(session));
+        // 先订阅再派发 worker：保证首条连接逐片收到所有实时 delta，不被快响应抢跑合并
+        RunStreamHub.Subscription initial = run.subscribe();
+        try {
+            launchStreamingRun(run);
+        } catch (RuntimeException e) {
+            initial.cancel();
+            throw e;
+        }
+        serveSse(exchange, initial);
+    }
+
+    /** 启动已登记的后台流式轮次，不阻塞调用线程 */
+    private void launchStreamingRun(final RunStreamHub.Run run) {
+        final String session = run.session();
+        final String message = run.userMessage();
+        final RunTally tally = new RunTally();
+        final long start = System.currentTimeMillis();
+        final List<Map<String, Object>> statsEvents =
+                Collections.synchronizedList(new ArrayList<Map<String, Object>>());
+        final AgentListener listener = new AgentListener() {
+            @Override
+            public void onStep(int step, int visibleTools) {
+                if (step == 1) {
+                    // 此时会话锁已拿到、压缩已完成、本轮尚未落库：校准一次准确的基线历史
+                    try {
+                        run.setBaseHistory(sessions().historySync(session));
+                    } catch (Exception ignored) {
+                        // 校准失败沿用初始快照
+                    }
+                }
+                run.publish(stepEvent(step, visibleTools));
+            }
+
+            @Override
+            public void onToolStart(String name, String arguments) {
+                Map<String, Object> event = event("tool_start");
+                event.put("name", name);
+                event.put("arguments", brief(arguments, EVENT_RESULT_MAX));
+                run.publish(event);
+            }
+
+            @Override
+            public void onToolResult(String name, String result) {
+                Map<String, Object> event = event("tool");
+                event.put("name", name);
+                event.put("result", brief(result, EVENT_RESULT_MAX));
+                run.publish(event);
+            }
+
+            @Override
+            public void onDelta(String text) {
+                run.publishDelta(text);
+            }
+
+            @Override
+            public void onStats(int step, cordis.agent.HistoryStats stats) {
+                Map<String, Object> event = statsEvent(step, stats);
+                statsEvents.add(event);
+                run.publish(event);
+            }
+
+            @Override
+            public void onCompacted(CompactionResult result) {
+                try {
+                    run.setBaseHistory(sessions().historySync(session));
+                } catch (Exception ignored) {
+                    // 校准失败不影响对话
+                }
+                run.publish(compactedEvent(result));
+            }
+        };
+        final AgentListener counted = tallying(listener, tally);
+        final AgentCall call;
+        try {
+            call = sessions().send(session, message, counted);
+        } catch (RuntimeException e) {
+            Map<String, Object> error = event("error");
+            error.put("message", messageOf(e));
+            runHub.finish(run, error);
+            throw e;
+        }
+        call.completion().handle((result, error) -> {
+            if (error == null) {
+                runHub.finish(run, buildFinalEvent(session, result, start, statsEvents));
+            } else if (error instanceof CancellationException) {
+                call.finished().handle((ignored, finishErr) -> {
+                    AgentResult cancelled = new AgentResult("", AgentResult.StopReason.CANCELLED,
+                            tally.steps, tally.toolCalls);
+                    runHub.finish(run, buildFinalEvent(session, cancelled, start, statsEvents));
+                });
+            } else {
+                LOG.warn("chat stream failed, session={}", session, error);
+                final Map<String, Object> err = event("error");
+                err.put("message", messageOf(error));
+                call.finished().handle((ignored, finishErr) -> runHub.finish(run, err));
+            }
+        });
+    }
+
+    private Map<String, Object> buildFinalEvent(String session, AgentResult result,
+                                                long start, List<Map<String, Object>> statsEvents) {
+        Map<String, Object> finalEvent = event("final");
+        finalEvent.put("session", session);
+        finalEvent.put("answer", result.answer == null ? "" : result.answer);
+        finalEvent.put("stopReason", String.valueOf(result.stopReason));
+        finalEvent.put("steps", result.steps);
+        finalEvent.put("toolCalls", result.toolCalls);
+        finalEvent.put("elapsedMs", System.currentTimeMillis() - start);
+        if (config.debug()) {
+            List<Map<String, Object>> copy;
+            synchronized (statsEvents) {
+                copy = new ArrayList<Map<String, Object>>(statsEvents);
+            }
+            finalEvent.putAll(statsSummary(copy));
+        }
+        return finalEvent;
+    }
+
+    /** 将一个 SSE 订阅句柄输出给当前 HTTP 连接 */
+    private static void serveSse(HttpExchange exchange, RunStreamHub.Subscription subscription)
+            throws IOException {
         exchange.getResponseHeaders().set("Content-Type", "text/event-stream; charset=utf-8");
         exchange.getResponseHeaders().set("Cache-Control", "no-cache");
         exchange.sendResponseHeaders(200, 0);              // 0 = chunked，长度未知
-        final OutputStream out = exchange.getResponseBody();
-        final Object writeLock = new Object();
-        final long start = System.currentTimeMillis();
-        final List<Map<String, Object>> statsEvents = new ArrayList<Map<String, Object>>();
-        try {
-            AgentListener listener = new AgentListener() {
-                @Override
-                public void onStep(int step, int visibleTools) {
-                    sseWrite(out, writeLock, stepEvent(step, visibleTools));
-                }
-
-                @Override
-                public void onToolStart(String name, String arguments) {
-                    Map<String, Object> event = event("tool_start");
-                    event.put("name", name);
-                    event.put("arguments", brief(arguments, EVENT_RESULT_MAX));
-                    sseWrite(out, writeLock, event);
-                }
-
-                @Override
-                public void onToolResult(String name, String result) {
-                    Map<String, Object> event = event("tool");
-                    event.put("name", name);
-                    event.put("result", brief(result, EVENT_RESULT_MAX));
-                    sseWrite(out, writeLock, event);
-                }
-
-                @Override
-                public void onDelta(String text) {
-                    Map<String, Object> event = event("delta");
-                    event.put("text", text);
-                    sseWrite(out, writeLock, event);
-                }
-
-                @Override
-                public void onStats(int step, cordis.agent.HistoryStats stats) {
-                    Map<String, Object> event = statsEvent(step, stats);
-                    statsEvents.add(event);
-                    sseWrite(out, writeLock, event);
-                }
-
-                @Override
-                public void onCompacted(CompactionResult result) {
-                    sseWrite(out, writeLock, compactedEvent(result));
-                }
-            };
-            AgentResult result = runSession(session, message, listener);
-            Map<String, Object> finalEvent = event("final");
-            finalEvent.put("session", session);
-            finalEvent.put("answer", result.answer == null ? "" : result.answer);
-            finalEvent.put("stopReason", String.valueOf(result.stopReason));
-            finalEvent.put("steps", result.steps);
-            finalEvent.put("toolCalls", result.toolCalls);
-            finalEvent.put("elapsedMs", System.currentTimeMillis() - start);
-            if (config.debug()) {
-                finalEvent.putAll(statsSummary(statsEvents));
-            }
-            sseWrite(out, writeLock, finalEvent);
-        } catch (Exception e) {
-            LOG.warn("chat stream failed, session={}", session, e);
-            Map<String, Object> error = event("error");
-            error.put("message", messageOf(e));
-            sseWrite(out, writeLock, error);
+        try (OutputStream out = exchange.getResponseBody()) {
+            subscription.writeTo(out);
+        } catch (IOException ignored) {
+            // 客户端主动断开（如刷新页面），后台 run 继续执行不受影响
         } finally {
-            synchronized (writeLock) {
-                try {
-                    out.flush();
-                } catch (Exception ignored) {
-                    // 客户端已断开
-                }
-                exchange.close();
-            }
+            subscription.cancel();
+            exchange.close();
         }
     }
 
@@ -1472,19 +1619,13 @@ public final class AgentServer implements AutoCloseable {
         return event;
     }
 
-    /** 写一条 SSE 帧；客户端断开后写失败不影响 run 跑完 */
-    private static void sseWrite(OutputStream out, Object writeLock,
-                                 Map<String, Object> payload) {
-        try {
-            byte[] bytes = ("data: " + JSON.writeValueAsString(payload) + "\n\n")
-                    .getBytes(StandardCharsets.UTF_8);
-            synchronized (writeLock) {
-                out.write(bytes);
-                out.flush();
-            }
-        } catch (Exception e) {
-            // 忽略：run 无法中途取消，继续跑完只是浪费自己的时间
+    /** 与 MemoryService 保持一致的侧边栏单行标题截断（用于尚未落库的首轮活跃会话） */
+    private static String sessionTitle(String content) {
+        if (content == null) {
+            return "";
         }
+        String flat = content.replaceAll("\\s+", " ").trim();
+        return flat.length() > 40 ? flat.substring(0, 40) + "…" : flat;
     }
 
     // ---------- 内部装配 ----------

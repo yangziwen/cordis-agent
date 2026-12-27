@@ -98,10 +98,11 @@ debug = false
 | GET | `/health` | 模型、记忆文件（`memory`）、可见工具、技能数、写入策略、会话数、`maxSteps`/`maxTokens`、`compact*`、`http`/`httpScope`（`all`\|`allowlist`\|`deny-all`）、`cdpBrowser`/`cdpScope`/`cdpPages`/`cdpMode`（`local`\|`remote`）/`cdpRemote`/`cdpConnected`、`exec`/`execScope`/`execAllow`/`execTree`/`execApprove`（开启人审时含 `execApproveTimeoutMs`、`execPending`） |
 | POST | `/chat` | `{"session":"可选","message":"...","stream":false}` → `{"session","answer","stopReason","steps","toolCalls","elapsedMs","events"}` |
 | POST | `/chat` | 加 `"stream":true` 或 `Accept: text/event-stream` → 逐帧 `data: {"type":...}` |
+| GET | `/stream?session=<id>[&runId=<runId>]` | 断线续接正在运行的 SSE 流（先重放已缓冲事件，再实时续传；无活跃轮次时返回 `204`） |
 | POST | `/reset` | `{"session":"..."}` 删除该会话的库内历史（等当前轮次跑完并落库后再删） |
 | POST | `/stop` | `{"session":"..."}` → `{"session","stopping":true|false}` 打断该会话正在跑的一轮；被打断请求以 `stopReason:CANCELLED` 收尾 |
-| POST | `/history` | `{"session":"..."}` → `{"session","count","messages":[{"role","content"}]}` 回放问答主干（`qa=1`） |
-| GET | `/sessions` | → `{"count","sessions":[{"id","title","createdAt","updatedAt","messages"}]}` 会话列表，最近活跃在前；`title` 取首问压缩截断 |
+| POST | `/history` | `{"session":"..."}` → `{"session","count","messages":[{"role","content"}],"running":true|false,"runId?","activeMessage?"}` 回放问答主干（`qa=1`）；运行中时返回基线历史及活跃轮次信息 |
+| GET | `/sessions` | → `{"count","sessions":[{"id","title","createdAt","updatedAt","messages","running"}]}` 会话列表，最近活跃在前；尚未落库的新会话运行中也会顶在最前 |
 | GET | `/vendor/<asset>` | 页面依赖的静态资源白名单（`marked.umd.js`、`logo.png`），带一天缓存 |
 | GET | `/files?path=素材` | → `{"path","entries":[{"name","type":"dir|file","sizeBytes"}]}` 列一层目录（不递归），走工作区沙箱 |
 | POST | `/reveal` | `{"path":"素材/产品说明.md"}` 调用系统文件管理器定位该项；走同一沙箱，越界 400、不存在 404 |
@@ -135,11 +136,11 @@ debug = false
 
 服务启动后访问 `http://127.0.0.1:8787/` 即是同源单文件网页控制台（`src/main/resources/web/index.html`，零前端构建、无 CORS、离线可用）：
 
-- **左栏（历史会话）**：按最近活跃排序，支持切换会话、单条删除、批量选择与批量删除、新建会话；当前 `sessionId` 存 `localStorage`（`cordis.session`）。
+- **左栏（历史会话）**：按最近活跃排序，支持切换会话、单条删除、批量选择与批量删除、新建会话，运行中的会话标出「运行中」；当前 `sessionId` 存 `localStorage`（`cordis.session`）。
 - **中间栏（对话区）**：
   - 顶部状态摘要展示当前模型、工具数、技能数、写入策略、CDP 浏览器模式与范围、HTTP 出网、命令执行/人审、上下文压缩与 debug 状态（鼠标悬停可看含记忆库路径与完整配置项的详情）；
   - 终答渲染 Markdown（内置 `marked`，转义原始 HTML、`javascript:` 链接降级、外链 `noopener`），工具调用与结果折叠展示；
-  - 对话运行中动态出现红色「停止」按钮（`POST /stop`）；开启 `--debug` 显示逐轮请求字符数曲线与峰值；开启 `--exec-approve` 在输入框上方弹出实时待审命令卡片；
+  - 对话运行中动态出现红色「停止」按钮（`POST /stop`）；**支持断线续接**：交互过程中刷新页面或切到其他会话再切回时，自动通过 `GET /stream` 重放已产生步骤与文本并继续接收后续流式输出；开启 `--debug` 显示逐轮请求字符数曲线与峰值；开启 `--exec-approve` 在输入框上方弹出实时待审命令卡片；
   - 支持工作区图片直接渲染（`![说明](相对路径)` 自动改写为同源 `/media?path=...`）、截图工具卡片缩略图以及大图查看器（适应/1:1、←/→ 翻图、复制路径、下载）。
 - **右栏（工作区文件树）**：按需逐层展开，每轮收尾自动刷新并保持已展开目录状态；悬停支持「前往」调用系统文件管理器定位，图片行点击直接预览。窄屏（≤ 960px）自动折叠为抽屉。
 

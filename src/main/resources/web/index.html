@@ -1023,8 +1023,10 @@
     // 返回 Promise：刷新树要等父目录读完才去找子目录那一行
     return listFiles(path).then(function (data) {
       kids.innerHTML = '';
-      // 目录在前、同类按名字排；服务端只按名字排，这里补上“目录优先”的观感
-      var entries = (data.entries || []).slice().sort(function (a, b) {
+      // 屏蔽 macOS 自动生成的 .DS_Store，目录在前、同类按名字排；服务端只按名字排，这里补上“目录优先”的观感
+      var entries = (data.entries || []).filter(function (entry) {
+        return entry.name !== '.DS_Store';
+      }).sort(function (a, b) {
         if ((a.type === 'dir') !== (b.type === 'dir')) return a.type === 'dir' ? -1 : 1;
         return a.name.localeCompare(b.name);
       });

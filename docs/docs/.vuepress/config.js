@@ -37,10 +37,23 @@ module.exports = {
         nav: [
             { text: '首页', link: '/' },
             { text: '教程目录', link: '/course/' },
+            { text: '使用指南', link: '/guide/deployment.html' },
             { text: 'GitHub', link: 'https://github.com/yangziwen/cordis-java', target: '_blank' }
         ],
         displayAllHeaders: true,
         sidebar: {
+            '/guide/': [
+                {
+                    title: '使用与参考指南',
+                    collapsable: false,
+                    sidebarDepth: 2,
+                    children: [
+                        ['deployment.md', '部署与分发指南'],
+                        ['server-and-cli.md', '服务、接口与客户端参考'],
+                        ['architecture-and-testing.md', '架构速查、安全与验证清单']
+                    ]
+                }
+            ],
             '/course/': [
                 {
                     title: '教程总览',

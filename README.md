@@ -9,7 +9,7 @@
 📘 **原理教程**：[从 0 构建一个 Agent（13 章）](https://yangziwen.github.io/cordis-java/course/)（本地源码：[docs/docs/course/README.md](docs/docs/course/README.md)）
 📖 **使用与参考手册**：[部署与分发](docs/docs/guide/deployment.md) · [服务、接口与客户端参考](docs/docs/guide/server-and-cli.md) · [架构速查、安全与验证清单](docs/docs/guide/architecture-and-testing.md)
 
-<img width="2728" height="1796" alt="Cordis-Java 网页控制台" src="https://github.com/user-attachments/assets/9a6cb5f9-9571-4a9c-a559-6f48878aab65" />
+<img width="2474" height="1768" alt="Cordis-Java 网页控制台" src="https://github.com/user-attachments/assets/29173977-b420-4573-b49f-719e30b24abf" />
 
 ---
 

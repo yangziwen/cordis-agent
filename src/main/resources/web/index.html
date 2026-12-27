@@ -1540,6 +1540,9 @@
       var approve = h.execApprove === 'web' ? '(人审)' : '';
       parts.push('命令 ' + allow + approve);
     }
+    if (h.maxSteps) {
+      parts.push('步数上限 ' + h.maxSteps);
+    }
     if (h.compact === 'enabled') {
       parts.push('压缩 ' + h.compactKeepHead + '+' + h.compactKeepTail);
     }
@@ -1560,6 +1563,8 @@
       '命令执行：' + (h.exec === 'enabled'
         ? ('enabled (allow=[' + (h.execAllow || []).join(', ') + '], approve=' + (h.execApprove || 'none')
           + ', tree=' + h.execTree + ')') : 'disabled'),
+      '单轮步数上限：' + (h.maxSteps || '-') + ' 步',
+      '单次输出上限：' + (h.maxTokens > 0 ? (h.maxTokens + ' tokens') : '默认（由网关决定）'),
       '上下文压缩：' + (h.compact === 'enabled'
         ? ('保前 ' + h.compactKeepHead + ' 轮 + 最近 ' + h.compactKeepTail + ' 轮，阈值 '
           + (h.compactTriggerTurns || '不限') + ' 轮 / ' + (h.compactTriggerChars || '不限') + ' 字符') : 'disabled'),

@@ -641,6 +641,8 @@ public final class AgentServer implements AutoCloseable {
             body.put("skills", skillCount());
             body.put("sessions", sessions().countSync());
             body.put("active", sessions().active());
+            body.put("maxSteps", config.maxSteps());
+            body.put("maxTokens", config.maxTokens());
             body.put("debug", config.debug());
             CompactionPolicy compaction = config.compaction();
             body.put("compact", compaction.enabled() ? "enabled" : "disabled");

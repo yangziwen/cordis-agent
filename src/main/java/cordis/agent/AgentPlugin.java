@@ -33,7 +33,7 @@ public class AgentPlugin implements Component {
     public static final AgentPlugin INSTANCE = new AgentPlugin();
 
     /** 单次 run 的默认模型轮数上限：一次完整任务往往需要「清单 → 读正文 → 读资源 → 改 → 复读」 */
-    public static final int DEFAULT_MAX_STEPS = 32;
+    public static final int DEFAULT_MAX_STEPS = 64;
 
     private AgentPlugin() {
     }

@@ -25,7 +25,7 @@ import cordis.util.Sets;
  *
  * <pre>
  *   root.registry.use(AgentKitPlugin.INSTANCE,
- *           Maps.of("llm", llm, "maxSteps", 32, "system", system, "statsEnabled", true))
+ *           Maps.of("llm", llm, "maxSteps", 64, "system", system, "statsEnabled", true))
  *           .await().join();
  * </pre>
  *

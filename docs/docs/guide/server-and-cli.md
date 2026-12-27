@@ -29,7 +29,7 @@ export CORDIS_JAVA_BASE_URL=https://api.deepseek.com   # 可选，默认 https:/
 | `--allow-exec <prog>` | 无 | 允许模型执行的本机程序名，可重复（`/usr/bin/python3` 会被归一成 `python3`；不接受 `*`）。未配置时不装配 `run_script` |
 | `--exec-timeout` | 60000 | 单次执行超时；到点先 TERM 再 KILL，按 ppid 从叶子到根清理整棵树 |
 | `--exec-approve` | 关闭 | 命令执行前挂在网页控制台或 CLI 上等人确认（默认 120s 无回应即拒绝）。只在白名单内部生效，必须搭配至少一个 `--allow-exec`；绑非回环地址时 banner 会告警 |
-| `--max-steps` | 32 | 单次对话的模型轮数上限；打满后**强制收尾**——不带工具清单再问一次出总结，`stopReason` 仍为 `MAX_STEPS` |
+| `--max-steps` | 64 | 单次对话的模型轮数上限；打满后**强制收尾**——不带工具清单再问一次出总结，`stopReason` 仍为 `MAX_STEPS` |
 | `--max-tokens` | 0（不下发） | 单次响应的输出上限（对应 `CORDIS_JAVA_MAX_TOKENS`）；0 表示由网关默认值决定 |
 | `--compact-keep-head` | 3 | 上下文压缩：保留前 N 轮原文（背景、目标与约束通常在开头定下） |
 | `--compact-keep-tail` | 10 | 上下文压缩：保留最近 N 轮原文（维持近期对话的精确细节） |
@@ -95,7 +95,7 @@ debug = false
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | GET | `/` | 网页控制台（单文件 HTML，与 API 同源；classpath 资源 `web/index.html`） |
-| GET | `/health` | 模型、记忆文件（`memory`）、可见工具、技能数、写入策略、会话数、`compact*`、`http`/`httpScope`（`all`\|`allowlist`\|`deny-all`）、`cdpBrowser`/`cdpScope`/`cdpPages`/`cdpMode`（`local`\|`remote`）/`cdpRemote`/`cdpConnected`、`exec`/`execScope`/`execAllow`/`execTree`/`execApprove`（开启人审时含 `execApproveTimeoutMs`、`execPending`） |
+| GET | `/health` | 模型、记忆文件（`memory`）、可见工具、技能数、写入策略、会话数、`maxSteps`/`maxTokens`、`compact*`、`http`/`httpScope`（`all`\|`allowlist`\|`deny-all`）、`cdpBrowser`/`cdpScope`/`cdpPages`/`cdpMode`（`local`\|`remote`）/`cdpRemote`/`cdpConnected`、`exec`/`execScope`/`execAllow`/`execTree`/`execApprove`（开启人审时含 `execApproveTimeoutMs`、`execPending`） |
 | POST | `/chat` | `{"session":"可选","message":"...","stream":false}` → `{"session","answer","stopReason","steps","toolCalls","elapsedMs","events"}` |
 | POST | `/chat` | 加 `"stream":true` 或 `Accept: text/event-stream` → 逐帧 `data: {"type":...}` |
 | POST | `/reset` | `{"session":"..."}` 删除该会话的库内历史（等当前轮次跑完并落库后再删） |
@@ -161,7 +161,7 @@ root.registry.use(FileSystemPlugin.INSTANCE, Maps.of(
 // agent：需要一个 LlmClient 实现
 root.registry.use(AgentPlugin.INSTANCE, Maps.of(
         "llm", new OpenAiLlmClient("https://api.deepseek.com", apiKey, "deepseek-flash"),
-        "maxSteps", 32,
+        "maxSteps", 64,
         "system", "你是一个谨慎的助手")).await().join();
 
 // 工具：依赖均声明在各自组件的 inject() 中；每个工具对应一个 fiber，dispose 即下线

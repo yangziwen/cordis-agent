@@ -1010,7 +1010,7 @@ root = ./agent-workspace
 # memory = ~/.cordis/memory.db   # 不设则按工作区隔离在 ~/.cordis/workspaces/<目录>-<hash>/memory.db
 model = deepseek-flash
 # base-url = https://api.deepseek.com
-# max-steps = 32
+# max-steps = 64
 # max-tokens = 50000
 
 # 网络与浏览器（推荐纯 CDP 引擎，直接复用本机 Chrome / Edge，无需安装 node）

@@ -25,6 +25,7 @@ public class AgentServerConfigTest {
         AgentServer.Config cfg = AgentServer.Config.parse(new String[0]);
         assertEquals(AgentServer.DEFAULT_PORT, cfg.port());
         assertEquals(AgentServer.DEFAULT_HOST, cfg.host());
+        assertEquals(64, cfg.maxSteps());
         assertFalse(cfg.allowWrite());
         assertFalse(cfg.debug());
         assertFalse(cfg.httpEnabled());

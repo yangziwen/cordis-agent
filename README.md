@@ -76,22 +76,7 @@ docker run --rm -p 8787:8787 \
 
 依赖方向严格向下，能力层不感知 Agent，wire 协议不进入内核与顶层 `cordis.agent`：
 
-```mermaid
-graph TD
-  App["cordis.app<br/>Launcher · AgentServer · AgentCli · WorkspaceInitializer"]
-  Adapter["cordis.agent.*（适配层与套装）<br/>fs / http / cdp / skill / shell 工具 · kit · llm wire"]
-  Agent["cordis.agent（编排层）<br/>loop · ToolService · MemoryService · SessionService · ContextCompactor"]
-  Cap["cordis.sqlite · http · fs · skill · shell · browser.cdp（能力层）<br/>只提供能力，不认识 agent，不返回给模型看的 JSON"]
-  Core["cordis.core（内核）<br/>Context · Fiber · Registry · Scheduler · Promise · Events"]
-
-  App --> Adapter
-  App --> Agent
-  Adapter --> Agent
-  Adapter --> Cap
-  Agent --> Cap
-  Agent --> Core
-  Cap --> Core
-```
+![Cordis-Java 架构总览](docs/architecture.svg)
 
 ```
 src/main/java/cordis/

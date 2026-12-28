@@ -1,0 +1,168 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 580" width="920" height="580">
+  <defs>
+    <linearGradient id="coreBg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0F2557"/>
+      <stop offset="100%" stop-color="#1E3A8A"/>
+    </linearGradient>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
+      .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+      .layer-title { font-size: 14px; font-weight: 700; }
+      .layer-pkg { font-size: 12px; font-weight: 600; }
+      .layer-desc { font-size: 11.5px; fill: #64748B; }
+      .chip-text { font-size: 12px; font-weight: 500; fill: #1E293B; }
+      .chip-core { font-size: 12px; font-weight: 600; fill: #F8FAFC; }
+      .axis-text { font-size: 12px; font-weight: 600; fill: #1E3A8A; }
+      .footer-text { font-size: 11.5px; fill: #64748B; }
+    </style>
+  </defs>
+
+  <!-- 画布底卡（兼顾 GitHub 亮/暗主题清晰度） -->
+  <rect x="1" y="1" width="918" height="578" rx="14" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.5"/>
+
+  <!-- 左侧：单向依赖轴 -->
+  <g class="sans axis-text" text-anchor="middle">
+    <text x="27" y="198">依</text>
+    <text x="27" y="220">赖</text>
+    <text x="27" y="242">严</text>
+    <text x="27" y="264">格</text>
+    <text x="27" y="286">向</text>
+    <text x="27" y="308">下</text>
+  </g>
+  <line x1="52" y1="34" x2="52" y2="512" stroke="#1E3A8A" stroke-width="2" stroke-dasharray="4 4"/>
+  <polygon points="46,511 58,511 52,522" fill="#1E3A8A"/>
+
+  <!-- Layer 1: 应用与入口层 cordis.app -->
+  <g>
+    <rect x="76" y="24" width="820" height="84" rx="10" fill="#EFF6FF" stroke="#BFDBFE" stroke-width="1.2"/>
+    <rect x="76" y="24" width="5" height="84" rx="2.5" fill="#2563EB"/>
+    <text x="94" y="47" class="sans layer-title" fill="#1E3A8A">应用与入口层</text>
+    <text x="190" y="47" class="mono layer-pkg" fill="#2563EB">cordis.app</text>
+    <text x="880" y="47" text-anchor="end" class="sans layer-desc">服务装配 · HTTP / SSE · 控制台 · 命令行客户端</text>
+
+    <rect x="92" y="60" width="140" height="34" rx="7" fill="#FFFFFF" stroke="#BFDBFE"/>
+    <text x="162" y="81" text-anchor="middle" class="mono chip-text">Launcher</text>
+
+    <rect x="242" y="60" width="288" height="34" rx="7" fill="#FFFFFF" stroke="#BFDBFE"/>
+    <text x="386" y="81" text-anchor="middle" class="sans chip-text">AgentServer (HTTP / SSE / Web 控制台)</text>
+
+    <rect x="540" y="60" width="140" height="34" rx="7" fill="#FFFFFF" stroke="#BFDBFE"/>
+    <text x="610" y="81" text-anchor="middle" class="mono chip-text">AgentCli</text>
+
+    <rect x="690" y="60" width="190" height="34" rx="7" fill="#FFFFFF" stroke="#BFDBFE"/>
+    <text x="785" y="81" text-anchor="middle" class="mono chip-text">WorkspaceInitializer</text>
+  </g>
+
+  <line x1="486" y1="108" x2="486" y2="119" stroke="#64748B" stroke-width="1.6"/>
+  <polygon points="481,118 491,118 486,126" fill="#64748B"/>
+
+  <!-- Layer 2: 适配层与套装 cordis.agent.* -->
+  <g>
+    <rect x="76" y="128" width="820" height="84" rx="10" fill="#FFF7ED" stroke="#FED7AA" stroke-width="1.2"/>
+    <rect x="76" y="128" width="5" height="84" rx="2.5" fill="#F97316"/>
+    <text x="94" y="151" class="sans layer-title" fill="#9A3412">适配层与套装</text>
+    <text x="190" y="151" class="mono layer-pkg" fill="#EA580C">cordis.agent.*</text>
+    <text x="880" y="151" text-anchor="end" class="sans layer-desc">将能力包装为工具 · 一键装配套装 · 隔离模型 wire 协议</text>
+
+    <rect x="92" y="164" width="306" height="34" rx="7" fill="#FFFFFF" stroke="#FED7AA"/>
+    <text x="245" y="185" text-anchor="middle" class="sans chip-text">工具适配 (fs · http · cdp · skill · shell)</text>
+
+    <rect x="408" y="164" width="244" height="34" rx="7" fill="#FFFFFF" stroke="#FED7AA"/>
+    <text x="530" y="185" text-anchor="middle" class="sans chip-text">能力套装 (AgentKit · HttpKit · ShellKit)</text>
+
+    <rect x="662" y="164" width="218" height="34" rx="7" fill="#FFFFFF" stroke="#FED7AA"/>
+    <text x="771" y="185" text-anchor="middle" class="sans chip-text">模型 Wire (OpenAiLlmClient)</text>
+  </g>
+
+  <line x1="486" y1="212" x2="486" y2="223" stroke="#64748B" stroke-width="1.6"/>
+  <polygon points="481,222 491,222 486,230" fill="#64748B"/>
+
+  <!-- Layer 3: 编排层 cordis.agent -->
+  <g>
+    <rect x="76" y="232" width="820" height="84" rx="10" fill="#F0FDFA" stroke="#99F6E4" stroke-width="1.2"/>
+    <rect x="76" y="232" width="5" height="84" rx="2.5" fill="#0D9488"/>
+    <text x="94" y="255" class="sans layer-title" fill="#115E59">编排层</text>
+    <text x="148" y="255" class="mono layer-pkg" fill="#0F766E">cordis.agent</text>
+    <text x="880" y="255" text-anchor="end" class="sans layer-desc">Agent Loop、工具契约、会话串行锁、记忆与滚动压缩</text>
+
+    <rect x="92" y="268" width="168" height="34" rx="7" fill="#FFFFFF" stroke="#99F6E4"/>
+    <text x="176" y="289" text-anchor="middle" class="mono chip-text">AgentService (loop)</text>
+
+    <rect x="270" y="268" width="130" height="34" rx="7" fill="#FFFFFF" stroke="#99F6E4"/>
+    <text x="335" y="289" text-anchor="middle" class="mono chip-text">ToolService</text>
+
+    <rect x="410" y="268" width="146" height="34" rx="7" fill="#FFFFFF" stroke="#99F6E4"/>
+    <text x="483" y="289" text-anchor="middle" class="mono chip-text">SessionService</text>
+
+    <rect x="566" y="268" width="144" height="34" rx="7" fill="#FFFFFF" stroke="#99F6E4"/>
+    <text x="638" y="289" text-anchor="middle" class="mono chip-text">MemoryService</text>
+
+    <rect x="720" y="268" width="160" height="34" rx="7" fill="#FFFFFF" stroke="#99F6E4"/>
+    <text x="800" y="289" text-anchor="middle" class="mono chip-text">ContextCompactor</text>
+  </g>
+
+  <line x1="486" y1="316" x2="486" y2="327" stroke="#64748B" stroke-width="1.6"/>
+  <polygon points="481,326 491,326 486,334" fill="#64748B"/>
+
+  <!-- Layer 4: 能力层 -->
+  <g>
+    <rect x="76" y="336" width="820" height="84" rx="10" fill="#F5F3FF" stroke="#DDD6FE" stroke-width="1.2"/>
+    <rect x="76" y="336" width="5" height="84" rx="2.5" fill="#7C3AED"/>
+    <text x="94" y="359" class="sans layer-title" fill="#4C1D95">能力层</text>
+    <text x="148" y="359" class="mono layer-pkg" fill="#6D28D9">cordis.{sqlite, http, fs, skill, browser.cdp, shell}</text>
+    <text x="880" y="359" text-anchor="end" class="sans layer-desc">只提供纯净能力，不认识 Agent，不返回模型 JSON</text>
+
+    <rect x="92" y="372" width="96" height="34" rx="7" fill="#FFFFFF" stroke="#DDD6FE"/>
+    <text x="140" y="393" text-anchor="middle" class="mono chip-text">sqlite</text>
+
+    <rect x="198" y="372" width="120" height="34" rx="7" fill="#FFFFFF" stroke="#DDD6FE"/>
+    <text x="258" y="393" text-anchor="middle" class="mono chip-text">http (+SSE)</text>
+
+    <rect x="328" y="372" width="142" height="34" rx="7" fill="#FFFFFF" stroke="#DDD6FE"/>
+    <text x="399" y="393" text-anchor="middle" class="sans chip-text">fs (沙箱 / 审批)</text>
+
+    <rect x="480" y="372" width="92" height="34" rx="7" fill="#FFFFFF" stroke="#DDD6FE"/>
+    <text x="526" y="393" text-anchor="middle" class="mono chip-text">skill</text>
+
+    <rect x="582" y="372" width="132" height="34" rx="7" fill="#FFFFFF" stroke="#DDD6FE"/>
+    <text x="648" y="393" text-anchor="middle" class="mono chip-text">browser.cdp</text>
+
+    <rect x="724" y="372" width="156" height="34" rx="7" fill="#FFFFFF" stroke="#DDD6FE"/>
+    <text x="802" y="393" text-anchor="middle" class="sans chip-text">shell (受控执行)</text>
+  </g>
+
+  <line x1="486" y1="420" x2="486" y2="431" stroke="#64748B" stroke-width="1.6"/>
+  <polygon points="481,430 491,430 486,438" fill="#64748B"/>
+
+  <!-- Layer 5: 内核层 cordis.core -->
+  <g>
+    <rect x="76" y="440" width="820" height="84" rx="10" fill="url(#coreBg)"/>
+    <rect x="76" y="440" width="5" height="84" rx="2.5" fill="#F97316"/>
+    <text x="94" y="463" class="sans layer-title" fill="#FFFFFF">内核层</text>
+    <text x="148" y="463" class="mono layer-pkg" fill="#FDBA74">cordis.core</text>
+    <text x="880" y="463" text-anchor="end" class="sans" font-size="11.5" fill="#CBD5E1">零业务依赖 · 单线程主循环 + 异步扩展池 + Fiber 生命周期</text>
+
+    <rect x="92" y="476" width="106" height="34" rx="7" fill="#FFFFFF" fill-opacity="0.12" stroke="#93C5FD" stroke-opacity="0.35"/>
+    <text x="145" y="497" text-anchor="middle" class="mono chip-core">Context</text>
+
+    <rect x="208" y="476" width="96" height="34" rx="7" fill="#FFFFFF" fill-opacity="0.12" stroke="#93C5FD" stroke-opacity="0.35"/>
+    <text x="256" y="497" text-anchor="middle" class="mono chip-core">Fiber</text>
+
+    <rect x="314" y="476" width="112" height="34" rx="7" fill="#FFFFFF" fill-opacity="0.12" stroke="#93C5FD" stroke-opacity="0.35"/>
+    <text x="370" y="497" text-anchor="middle" class="mono chip-core">Registry</text>
+
+    <rect x="436" y="476" width="120" height="34" rx="7" fill="#FFFFFF" fill-opacity="0.12" stroke="#93C5FD" stroke-opacity="0.35"/>
+    <text x="496" y="497" text-anchor="middle" class="mono chip-core">Scheduler</text>
+
+    <rect x="566" y="476" width="164" height="34" rx="7" fill="#FFFFFF" fill-opacity="0.12" stroke="#93C5FD" stroke-opacity="0.35"/>
+    <text x="648" y="497" text-anchor="middle" class="mono chip-core">Promise / Deferred</text>
+
+    <rect x="740" y="476" width="140" height="34" rx="7" fill="#FFFFFF" fill-opacity="0.12" stroke="#93C5FD" stroke-opacity="0.35"/>
+    <text x="810" y="497" text-anchor="middle" class="mono chip-core">EventsService</text>
+  </g>
+
+  <!-- 底部架构不变式说明 -->
+  <text x="486" y="556" text-anchor="middle" class="sans footer-text">
+    单向依赖边界：上层可按需依赖任意下层，禁止反向引用 · 能力层不感知 Agent · wire 协议隔离在 cordis.agent.llm
+  </text>
+</svg>

@@ -649,10 +649,11 @@ write_posix_launcher() {
 #!/usr/bin/env bash
 #
 # cordis-java 免安装绿色包统一入口：始终使用随包附带的 runtime/bin/java，
-# 不依赖目标机器是否安装 Java 环境。
+# 不依赖目标机器是否安装 Java 环境。配置文件（cordis.config）由 Java 侧原生解析，
+# 本脚本通过 -Dcordis.home 告知安装根目录（先查同级 cordis.config，再查当前目录）。
 #
 # 用法：
-#   cordis server [选项...]        # 启动 AgentServer（默认读取同级或当前目录 cordis.config）
+#   cordis server [选项...]        # 启动 AgentServer（支持 --config / --no-config）
 #   cordis cli [地址] [选项...]    # 启动控制台客户端
 #   cordis --version               # 查看版本与内置运行时信息
 #
@@ -674,10 +675,6 @@ DIST_HOME=$(cd "$BIN_DIR/.." && pwd)
 JAVA_BIN="$DIST_HOME/runtime/bin/java"
 JAR="$DIST_HOME/lib/cordis-java.jar"
 
-note() {
-    printf '[cordis] %s\n' "$*" >&2
-}
-
 fail() {
     printf '[cordis] %s\n' "$*" >&2
     exit 1
@@ -692,146 +689,6 @@ if [ "${1:-}" = "--version" ] || [ "${1:-}" = "-v" ]; then
     exit 0
 fi
 
-trim() {
-    printf '%s' "$1" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//'
-}
-
-is_true() {
-    case ${1:-} in
-        1|true|TRUE|True|yes|YES|on|ON) return 0 ;;
-        *) return 1 ;;
-    esac
-}
-
-is_false() {
-    case ${1:-} in
-        0|false|FALSE|False|no|NO|off|OFF) return 0 ;;
-        *) return 1 ;;
-    esac
-}
-
-expand_home() {
-    case $1 in
-        "~") printf '%s\n' "$HOME" ;;
-        "~/"*) printf '%s\n' "$HOME/${1:2}" ;;
-        *) printf '%s\n' "$1" ;;
-    esac
-}
-
-SUBCOMMAND=""
-REST_ARGS=()
-CONFIG_FILE=${CORDIS_CONFIG:-}
-USE_CONFIG=1
-NEED_VALUE=0
-SEEN_SUBCOMMAND=0
-
-for arg in ${1+"$@"}; do
-    if [ "$NEED_VALUE" -eq 1 ]; then
-        CONFIG_FILE=$arg
-        NEED_VALUE=0
-        continue
-    fi
-    case $arg in
-        --config|-c) NEED_VALUE=1 ;;
-        --config=*)  CONFIG_FILE=${arg#--config=} ;;
-        --no-config) USE_CONFIG=0 ;;
-        *)
-            if [ "$SEEN_SUBCOMMAND" -eq 0 ]; then
-                SUBCOMMAND=$arg
-                SEEN_SUBCOMMAND=1
-            else
-                REST_ARGS+=("$arg")
-            fi
-            ;;
-    esac
-done
-[ "$NEED_VALUE" -eq 0 ] || fail "--config 后面要给一个文件路径"
-
-CONFIG_ARGS=()
-CONFIG_USED=""
-
-load_config() {
-    local file=$1
-    local line key value items item number=0
-
-    while IFS= read -r line || [ -n "$line" ]; do
-        number=$((number + 1))
-        line=${line%$'\r'}
-        line=$(trim "$line")
-        case $line in
-            ""|\#*) continue ;;
-        esac
-        case $line in
-            *=*) ;;
-            *) note "配置第 $number 行不是 key=value，已跳过：$line"; continue ;;
-        esac
-        key=$(trim "${line%%=*}")
-        value=$(trim "${line#*=}")
-        case $key in
-            port|bind|model|base-url|max-steps|max-tokens|exec-timeout|compact-keep-head|compact-keep-tail|compact-trigger-turns|compact-trigger-chars)
-                CONFIG_ARGS+=("--$key" "$value")
-                ;;
-            root|memory|skills)
-                CONFIG_ARGS+=("--$key" "$(expand_home "$value")")
-                ;;
-            cdp-chrome|cdp-remote)
-                CONFIG_ARGS+=("--$key" "$value")
-                ;;
-            allow-host|allow-exec)
-                items=${value//,/ }
-                set -f
-                for item in $items; do
-                    CONFIG_ARGS+=("--$key" "$item")
-                done
-                set +f
-                ;;
-            allow-write|debug|enable-http|enable-cdp|cdp-headful|exec-approve|no-compact)
-                if is_true "$value"; then
-                    CONFIG_ARGS+=("--$key")
-                elif ! is_false "$value"; then
-                    note "配置第 $number 行 $key 的值「${value}」不是布尔量，已按 false 处理"
-                fi
-                ;;
-            *)
-                note "配置第 $number 行是未知配置项「${key}」，已忽略"
-                ;;
-        esac
-    done < "$file"
-}
-
-if [ "$SUBCOMMAND" = "server" ] && [ "$USE_CONFIG" -eq 1 ]; then
-    if [ -z "$CONFIG_FILE" ]; then
-        for candidate in "$DIST_HOME/cordis.config" "./cordis.config"; do
-            if [ -f "$candidate" ]; then
-                CONFIG_FILE=$candidate
-                break
-            fi
-        done
-    fi
-    if [ -n "$CONFIG_FILE" ]; then
-        [ -f "$CONFIG_FILE" ] || fail "配置文件不存在：$CONFIG_FILE"
-        load_config "$CONFIG_FILE"
-        CONFIG_USED=$CONFIG_FILE
-    fi
-elif [ -n "$CONFIG_FILE" ] && [ "$SUBCOMMAND" != "server" ]; then
-    note "配置文件只作用于 server 子命令，本次（${SUBCOMMAND:-无子命令}）忽略 $CONFIG_FILE"
-fi
-
-RUN_ARGS=()
-if [ -n "$SUBCOMMAND" ]; then
-    RUN_ARGS+=("$SUBCOMMAND")
-fi
-if [ ${#CONFIG_ARGS[@]} -gt 0 ]; then
-    for item in "${CONFIG_ARGS[@]}"; do
-        RUN_ARGS+=("$item")
-    done
-fi
-if [ ${#REST_ARGS[@]} -gt 0 ]; then
-    for item in "${REST_ARGS[@]}"; do
-        RUN_ARGS+=("$item")
-    done
-fi
-
 JVM_EXTRA=()
 RUNTIME_MAJOR=$("$JAVA_BIN" -version 2>&1 | head -1 | sed -E 's/.*"([0-9]+).*/\1/')
 case "$RUNTIME_MAJOR" in
@@ -843,12 +700,8 @@ case "$RUNTIME_MAJOR" in
         ;;
 esac
 
-if [ -n "$CONFIG_USED" ] && [ -n "${CORDIS_VERBOSE:-}" ]; then
-    note "配置：${CONFIG_USED}（${#CONFIG_ARGS[@]} 个参数，命令行优先）"
-fi
-
 exec "$JAVA_BIN" ${JVM_EXTRA[@]+"${JVM_EXTRA[@]}"} ${JAVA_OPTS:-} \
-    -jar "$JAR" ${RUN_ARGS[@]+"${RUN_ARGS[@]}"}
+    "-Dcordis.home=$DIST_HOME" -jar "$JAR" "$@"
 EOF
     sed "s/@@CORDIS_VERSION@@/${VERSION}/g; s/@@TARGET_ID@@/${TARGET_ID}/g" \
         "$BUNDLE_DIR/bin/cordis" > "$BUNDLE_DIR/bin/cordis.tmp"
@@ -863,7 +716,7 @@ write_windows_launcher() {
     fi
     cat > "$BUNDLE_DIR/bin/cordis.bat" <<'EOF'
 @echo off
-setlocal EnableExtensions EnableDelayedExpansion
+setlocal EnableExtensions
 chcp 65001 >nul 2>&1
 
 for %%I in ("%~dp0..") do set "DIST_HOME=%%~fI"
@@ -883,108 +736,12 @@ if not exist "%JAR%" (
 if /I "%~1"=="--version" goto :show_version
 if /I "%~1"=="-v" goto :show_version
 
-set "SUBCOMMAND="
-set "CONFIG_FILE=%CORDIS_CONFIG%"
-set "USE_CONFIG=1"
-set "REST_ARGS="
-set "NEED_CONFIG_VAL=0"
-
-:parse_args
-if "%~1"=="" goto :after_parse
-if "%NEED_CONFIG_VAL%"=="1" (
-    set "CONFIG_FILE=%~1"
-    set "NEED_CONFIG_VAL=0"
-    shift
-    goto :parse_args
-)
-if /I "%~1"=="--no-config" (
-    set "USE_CONFIG=0"
-    shift
-    goto :parse_args
-)
-if /I "%~1"=="--config" (
-    set "NEED_CONFIG_VAL=1"
-    shift
-    goto :parse_args
-)
-if /I "%~1"=="-c" (
-    set "NEED_CONFIG_VAL=1"
-    shift
-    goto :parse_args
-)
-if not defined SUBCOMMAND (
-    set "SUBCOMMAND=%~1"
-) else (
-    set "REST_ARGS=!REST_ARGS! "%~1""
-)
-shift
-goto :parse_args
-
-:after_parse
-set "CONFIG_ARGS="
-if /I "%SUBCOMMAND%"=="server" if "%USE_CONFIG%"=="1" (
-    if not defined CONFIG_FILE (
-        if exist "%DIST_HOME%\cordis.config" (
-            set "CONFIG_FILE=%DIST_HOME%\cordis.config"
-        ) else if exist ".\cordis.config" (
-            set "CONFIG_FILE=.\cordis.config"
-        )
-    )
-    if defined CONFIG_FILE (
-        if not exist "!CONFIG_FILE!" (
-            echo [cordis] 配置文件不存在：!CONFIG_FILE! 1>&2
-            exit /b 1
-        )
-        for /f "usebackq tokens=1,* delims==" %%A in ("!CONFIG_FILE!") do (
-            call :apply_cfg_line "%%~A" "%%~B"
-        )
-    )
-)
-
-"%JAVA_BIN%" %JVM_EXTRA% %JAVA_OPTS% -jar "%JAR%" %SUBCOMMAND% %CONFIG_ARGS% %REST_ARGS%
+"%JAVA_BIN%" %JVM_EXTRA% %JAVA_OPTS% "-Dcordis.home=%DIST_HOME%" -jar "%JAR%" %*
 exit /b %ERRORLEVEL%
 
 :show_version
 echo cordis-java @@CORDIS_VERSION@@ (@@TARGET_ID@@)
 "%JAVA_BIN%" -version
-exit /b 0
-
-:apply_cfg_line
-set "K=%~1"
-set "V=%~2"
-for /f "tokens=* delims= " %%X in ("!K!") do set "K=%%X"
-if "!K!"=="" exit /b 0
-if "!K:~0,1!"=="#" exit /b 0
-:trim_k_end
-if "!K:~-1!"==" " set "K=!K:~0,-1!" & goto :trim_k_end
-for /f "tokens=* delims= " %%Y in ("!V!") do set "V=%%Y"
-:trim_v_end
-if defined V if "!V:~-1!"==" " set "V=!V:~0,-1!" & goto :trim_v_end
-
-for %%P in (port bind root memory skills model base-url max-steps max-tokens exec-timeout cdp-chrome cdp-remote compact-keep-head compact-keep-tail compact-trigger-turns compact-trigger-chars) do (
-    if /I "!K!"=="%%P" (
-        set "CONFIG_ARGS=!CONFIG_ARGS! --%%P "!V!""
-        exit /b 0
-    )
-)
-for %%M in (allow-host allow-exec) do (
-    if /I "!K!"=="%%M" (
-        set "LIST=!V:,= !"
-        for %%I in (!LIST!) do (
-            set "CONFIG_ARGS=!CONFIG_ARGS! --%%M "%%~I""
-        )
-        exit /b 0
-    )
-)
-for %%B in (allow-write debug enable-http enable-cdp cdp-headful exec-approve no-compact) do (
-    if /I "!K!"=="%%B" (
-        if /I "!V!"=="true" set "CONFIG_ARGS=!CONFIG_ARGS! --%%B"
-        if /I "!V!"=="1" set "CONFIG_ARGS=!CONFIG_ARGS! --%%B"
-        if /I "!V!"=="yes" set "CONFIG_ARGS=!CONFIG_ARGS! --%%B"
-        if /I "!V!"=="on" set "CONFIG_ARGS=!CONFIG_ARGS! --%%B"
-        exit /b 0
-    )
-)
 exit /b 0
 EOF
     sed "s/@@CORDIS_VERSION@@/${VERSION}/g; s/@@TARGET_ID@@/${TARGET_ID}/g; s|@@WIN_NATIVE_FLAG@@|${native_flag}|g" \

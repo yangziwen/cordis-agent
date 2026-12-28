@@ -1,5 +1,7 @@
 package cordis.app;
 
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 
@@ -22,10 +24,11 @@ public class AgentServerConfigTest {
 
     @Test
     public void defaultsAreSafeAndConsistent() {
-        AgentServer.Config cfg = AgentServer.Config.parse(new String[0]);
+        AgentServer.Config cfg = AgentServer.Config.parse(new String[]{"--no-config"});
         assertEquals(AgentServer.DEFAULT_PORT, cfg.port());
         assertEquals(AgentServer.DEFAULT_HOST, cfg.host());
         assertEquals(64, cfg.maxSteps());
+        assertNull(cfg.configFile());
         assertFalse(cfg.allowWrite());
         assertFalse(cfg.debug());
         assertFalse(cfg.httpEnabled());
@@ -43,6 +46,7 @@ public class AgentServerConfigTest {
     @Test
     public void parsesAllCoreOptionsAndNormalizesExecProgram() {
         AgentServer.Config cfg = AgentServer.Config.parse(new String[]{
+                "--no-config",
                 "--port", "9090",
                 "--bind", "0.0.0.0",
                 "--root", "/tmp/ws-a",
@@ -94,23 +98,120 @@ public class AgentServerConfigTest {
     @Test
     public void enforcesMutualExclusionsAndGuards() {
         // --no-compact 关闭压缩
-        AgentServer.Config noCompact = AgentServer.Config.parse(new String[]{"--no-compact"});
+        AgentServer.Config noCompact = AgentServer.Config.parse(
+                new String[]{"--no-config", "--no-compact"});
         assertFalse(noCompact.compaction().enabled());
 
         // --exec-approve 缺少 --allow-exec
-        expectIllegalArg(new String[]{"--exec-approve"}, "--allow-exec");
+        expectIllegalArg(new String[]{"--no-config", "--exec-approve"}, "--allow-exec");
 
         // --allow-exec 不允许 '*'
-        expectIllegalArg(new String[]{"--allow-exec", "*"}, "*");
+        expectIllegalArg(new String[]{"--no-config", "--allow-exec", "*"}, "*");
 
         // --cdp-remote 与 --cdp-chrome / --cdp-headful 互斥
-        expectIllegalArg(new String[]{"--cdp-remote", "http://127.0.0.1:9222",
+        expectIllegalArg(new String[]{"--no-config", "--cdp-remote", "http://127.0.0.1:9222",
                 "--cdp-chrome", "/usr/bin/chrome"}, "--cdp-chrome");
-        expectIllegalArg(new String[]{"--cdp-remote", "http://127.0.0.1:9222",
+        expectIllegalArg(new String[]{"--no-config", "--cdp-remote", "http://127.0.0.1:9222",
                 "--cdp-headful"}, "--cdp-headful");
 
         // 未知参数
-        expectIllegalArg(new String[]{"--no-such-flag"}, "unknown option");
+        expectIllegalArg(new String[]{"--no-config", "--no-such-flag"}, "unknown option");
+
+        // 显式指定不存在的配置文件
+        expectIllegalArg(new String[]{"--config", "/no/such/cordis-test.config"}, "配置文件不存在");
+
+        // --help 跳过配置文件加载（即使显式指定了不存在的配置文件也不阻碍打印帮助）
+        AgentServer.Config helpCfg = AgentServer.Config.parse(
+                new String[]{"--config", "/no/such/cordis-test.config", "--help"});
+        assertTrue(helpCfg.help());
+    }
+
+    @Test
+    public void loadsConfigFileAndLetsCliOverride() throws Exception {
+        Path dir = Files.createTempDirectory("cordis-cfg-test-");
+        Path file = dir.resolve("custom.config");
+        String content = "\uFEFF# 注释行\r\n"
+                + "port = 9001\r\n"
+                + "bind = 0.0.0.0\r\n"
+                + "root = ~/cordis-ws-test\r\n"
+                + "memory = ~/.cordis/custom-test.db\r\n"
+                + "model = deepseek-chat\r\n"
+                + "max-steps = 48\r\n"
+                + "max-tokens = 32000\r\n"
+                + "allow-host = api.example.com, *.corp.com\r\n"
+                + "enable-http = true\r\n"
+                + "enable-cdp = on\r\n"
+                + "allow-write = yes\r\n"
+                + "allow-exec = python3, sh\r\n"
+                + "exec-approve = 1\r\n"
+                + "debug = false\r\n"
+                + "no-compact = off\r\n"
+                + "compact-trigger-turns = 40\r\n"
+                + "unknown-key = ignored\r\n";
+        Files.write(file, content.getBytes(StandardCharsets.UTF_8));
+
+        // 命令行覆盖 port 与 model，并开启 debug
+        AgentServer.Config cfg = AgentServer.Config.parse(new String[]{
+                "--config", file.toString(),
+                "--port", "9099",
+                "--model", "override-model",
+                "--debug"
+        });
+        assertEquals(file, cfg.configFile());
+        assertEquals(9099, cfg.port());
+        assertEquals("0.0.0.0", cfg.host());
+        assertEquals("override-model", cfg.model());
+        assertEquals(48, cfg.maxSteps());
+        assertEquals(32000, cfg.maxTokens());
+        assertTrue(cfg.httpEnabled());
+        assertFalse(cfg.httpDenyAll());
+        assertTrue(cfg.cdpBrowser());
+        assertTrue(cfg.allowWrite());
+        assertEquals(2, cfg.execAllowlist().size());
+        assertEquals("python3", cfg.execAllowlist().get(0));
+        assertEquals("sh", cfg.execAllowlist().get(1));
+        assertTrue(cfg.execApprove());
+        assertTrue(cfg.debug());
+        assertTrue(cfg.compaction().enabled());
+        assertEquals(40, cfg.compaction().triggerTurns);
+
+        String userHome = System.getProperty("user.home");
+        assertEquals(Paths.get(userHome, "cordis-ws-test"), cfg.root());
+        assertEquals(Paths.get(userHome, ".cordis", "custom-test.db"), cfg.memory());
+
+        // --no-config 抑制 --config
+        AgentServer.Config suppressed = AgentServer.Config.parse(new String[]{
+                "--config", file.toString(), "--no-config"
+        });
+        assertNull(suppressed.configFile());
+        assertEquals(AgentServer.DEFAULT_PORT, suppressed.port());
+        assertFalse(suppressed.allowWrite());
+    }
+
+    @Test
+    public void autoDiscoversConfigFromHomeBeforeWorkDir() throws Exception {
+        Path homeDir = Files.createTempDirectory("cordis-home-");
+        Path workDir = Files.createTempDirectory("cordis-work-");
+        Path workCfg = workDir.resolve(AgentServer.DEFAULT_CONFIG_FILE);
+        Files.write(workCfg, "port = 8801\n".getBytes(StandardCharsets.UTF_8));
+
+        // home 下没有配置时，命中 workDir/cordis.config
+        AgentServer.Config fromWork = AgentServer.Config.parse(new String[0], homeDir, workDir);
+        assertEquals(workCfg, fromWork.configFile());
+        assertEquals(8801, fromWork.port());
+
+        // home 下存在配置时，优先命中 home/cordis.config
+        Path homeCfg = homeDir.resolve(AgentServer.DEFAULT_CONFIG_FILE);
+        Files.write(homeCfg, "port = 8802\n".getBytes(StandardCharsets.UTF_8));
+        AgentServer.Config fromHome = AgentServer.Config.parse(new String[0], homeDir, workDir);
+        assertEquals(homeCfg, fromHome.configFile());
+        assertEquals(8802, fromHome.port());
+
+        // --no-config 跳过两处自动发现
+        AgentServer.Config ignored = AgentServer.Config.parse(
+                new String[]{"--no-config"}, homeDir, workDir);
+        assertNull(ignored.configFile());
+        assertEquals(AgentServer.DEFAULT_PORT, ignored.port());
     }
 
     @Test

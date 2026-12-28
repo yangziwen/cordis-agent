@@ -9,7 +9,7 @@
 ```bash
 export CORDIS_JAVA_APP_ID=<你的 API Key>
 export CORDIS_JAVA_BASE_URL=https://api.deepseek.com   # 可选，默认 https://api.deepseek.com（任意 OpenAI 兼容网关均可）
-./scripts/run-agent.sh server [选项]                   # 等价于 java -jar target/cordis-java.jar server [选项]
+java -jar target/cordis-java.jar server [选项]         # 绿色包等价于 ./bin/cordis server [选项]
 ```
 
 | 参数 | 默认 | 说明 |
@@ -38,12 +38,14 @@ export CORDIS_JAVA_BASE_URL=https://api.deepseek.com   # 可选，默认 https:/
 | `--no-compact` | 关闭（即默认启用压缩） | 完全关闭上下文压缩 |
 | `--debug` | 关闭 | 观测模式：SSE 推 `stats` 帧（每次模型调用的历史文本量，按 system/user/assistant/tool 分桶，字符口径），`final` 帧与一次性 JSON 附 `requestCharsByStep` 与 `finalRequestChars` |
 | `--model` `--base-url` | `deepseek-flash` / `https://api.deepseek.com` | 模型名与 OpenAI 兼容网关地址，见 `--help` |
+| `--config <file>` / `-c` | 自动探测 | 指定配置文件（也可用环境变量 `CORDIS_CONFIG`）；未指定时自动查找 `<cordis.home>/cordis.config`（绿色包根目录）或 `./cordis.config` |
+| `--no-config` | 关闭 | 临时忽略配置文件，不自动加载 `cordis.config` |
 
 ---
 
 ## 把参数放进 cordis.config
 
-启动参数不必每次都敲在命令行上，`run-agent.sh` 与绿色包 `bin/cordis` 会先读配置文件（先找脚本/安装根目录，再找当前目录）：
+启动参数不必每次都敲在命令行上，`AgentServer` 原生读取配置文件（绿色包优先找安装根目录的 `cordis.config`，否则找当前目录 `./cordis.config`）：
 
 ```bash
 # cordis.config —— 键名就是命令行参数去掉 -- 的部分，# 开头整行注释
@@ -64,10 +66,10 @@ debug = false
 支持的配置键：`port`、`bind`、`root`、`memory`、`skills`、`model`、`base-url`、`max-steps`、`max-tokens`、`exec-timeout`、`compact-keep-head`、`compact-keep-tail`、`compact-trigger-turns`、`compact-trigger-chars`、`allow-host`、`allow-exec`、`enable-http`、`enable-cdp`、`cdp-chrome`、`cdp-remote`、`cdp-headful`、`exec-approve`、`no-compact`、`allow-write`、`debug`。
 
 ```bash
-./scripts/run-agent.sh server                      # 全部按文件来
-./scripts/run-agent.sh server --port 9000          # 命令行覆盖文件里的 port
-./scripts/run-agent.sh server --config /tmp/x.cfg  # 或用环境变量 CORDIS_CONFIG
-./scripts/run-agent.sh server --no-config          # 临时忽略配置文件
+java -jar target/cordis-java.jar server                      # 全部按当前目录 cordis.config 来
+java -jar target/cordis-java.jar server --port 9000          # 命令行覆盖文件里的 port
+java -jar target/cordis-java.jar server --config /tmp/x.cfg  # 或用环境变量 CORDIS_CONFIG
+java -jar target/cordis-java.jar server --no-config          # 临时忽略配置文件
 ```
 
 优先级从高到低：**命令行 → `cordis.config` → 环境变量 → 程序默认值**。三个边界行为：
@@ -122,7 +124,7 @@ debug = false
 ## AgentCli
 
 ```bash
-./scripts/run-agent.sh cli [url] [--no-stream] [--session id] [--resume]
+java -jar target/cordis-java.jar cli [url] [--no-stream] [--session id] [--resume]
 ```
 
 默认读取 SSE 逐帧输出；`--no-stream` 回退一次性 JSON；`--session` 指定会话；`--resume` 续用上次保存的 session id（存在当前目录 `.agent-cli-session`）；内置命令：`/help` `/health` `/history` `/reset` `/approve` `/deny` `/exit`。

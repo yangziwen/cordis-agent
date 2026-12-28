@@ -18,7 +18,7 @@ mvn package -DskipTests
 
 > 依赖已存在于本地仓库时，可追加 `-o` 使用离线解析缩短构建时间。
 
-### 本地脚本启动
+### 本地直接启动
 
 ```bash
 export CORDIS_JAVA_APP_ID=<你的 API Key>               # 必填（作为 Bearer Token 发送）
@@ -26,19 +26,18 @@ export CORDIS_JAVA_BASE_URL=https://api.deepseek.com    # 可选，默认 https:
 export CORDIS_JAVA_MODEL=deepseek-flash                 # 可选，默认 deepseek-flash
 export CORDIS_JAVA_MAX_TOKENS=8192                      # 可选，单次输出上限；不设则由网关决定
 
-# 启动服务（或直接 java -jar target/cordis-java.jar server ...）
-./scripts/run-agent.sh server --port 8787 --root ~/agent-ws --enable-http --allow-host '*'
+# 启动服务（原生支持当前目录 cordis.config 与 --config / --no-config）
+java -jar target/cordis-java.jar server --port 8787 --root ~/agent-ws --enable-http --allow-host '*'
 
 # 启用纯 CDP 无头浏览器（直连本机 Chrome/Chromium/Edge，无需 node）：白名单复用 --allow-host
-./scripts/run-agent.sh server --port 8787 --root ~/agent-ws --allow-host '*' --enable-cdp
+java -jar target/cordis-java.jar server --port 8787 --root ~/agent-ws --allow-host '*' --enable-cdp
 
 # 另开终端启动命令行客户端（或直接打开 http://127.0.0.1:8787/ 网页控制台）
-./scripts/run-agent.sh cli
+java -jar target/cordis-java.jar cli
 ```
 
-- `run-agent.sh` 查找 jar 的顺序：`CORDIS_JAR` → 脚本同目录 → 仓库布局 `../target/cordis-java.jar`；可用 `JAVA_OPTS` 传 JVM 参数、`CORDIS_VERBOSE=1` 打印最终加载的 `cordis.config`。
 - `--allow-host '*'` 仅建议本地调试，**引号不能省**（防止被 shell 当通配符展开）；生产应限定为具体域名如 `--allow-host '*.corp.com'`。
-- 常用参数可写进 `cordis.config`，详见 [服务、接口与客户端参考](server-and-cli.md#把参数放进-cordisconfig)。
+- 常用参数可直接写进 `cordis.config`，启动 banner 会打印实际加载的配置文件路径，详见 [服务、接口与客户端参考](server-and-cli.md#把参数放进-cordisconfig)。
 
 ---
 
@@ -142,5 +141,5 @@ $env:CORDIS_JAVA_APP_ID = "<你的 API Key>"
 ```
 
 - **全局命令**：macOS / Linux 支持软链调用，如 `ln -s "$(pwd)/bin/cordis" /usr/local/bin/cordis`，之后在任意目录直接执行 `cordis server` / `cordis cli`。
-- **与 `run-agent.sh` 的区别**：`bin/cordis` 始终使用随包附带的 `runtime/bin/java`，无需目标机器装 Java 或 node；`--enable-cdp` 直接复用本机 Chrome / Chromium / Edge 或连接 `--cdp-remote`。
+- **与直接 `java -jar` 的区别**：`bin/cordis` / `bin/cordis.bat` 始终使用随包附带的 `runtime/bin/java`，并通过 `-Dcordis.home` 让 `AgentServer` 优先读取安装包根目录的 `cordis.config`，无需目标机器装 Java 或 node；`--enable-cdp` 直接复用本机 Chrome / Chromium / Edge 或连接 `--cdp-remote`。
 - **跨平台环境准备**：在 macOS 上打 `mac-intel` 可直接复用本机 x86_64 Mac JDK（SDKMAN 将 `~/.sdkman/etc/config` 中的 `sdkman_rosetta2_compatible=true` 后可拉取）；打 `windows` / `linux` 需准备一份与本机 `jlink` 同版本的目标平台 JDK（含 `jmods/`）放到 `~/.cordis/jdks/<target>` 或经 `--target-jdk` 传入——若本机缺少对应环境，直接运行 `--target <平台>` 脚本会自动打印可复制的下载与准备命令。

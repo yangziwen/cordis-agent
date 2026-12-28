@@ -225,6 +225,15 @@ public final class AgentServer implements AutoCloseable {
     /** 显式指定记忆库 SQLite 路径（等价于 {@code --memory}） */
     public static final String ENV_MEMORY = "CORDIS_JAVA_MEMORY";
 
+    /** 显式指定配置文件路径（等价于 {@code --config}） */
+    public static final String ENV_CONFIG = "CORDIS_CONFIG";
+
+    /** 默认自动发现的配置文件名（先找 {@code -Dcordis.home} 目录，再找当前目录） */
+    public static final String DEFAULT_CONFIG_FILE = "cordis.config";
+
+    /** 绿色包启动脚本传入的安装根目录属性，用于定位同级 {@code cordis.config} */
+    public static final String PROP_HOME = "cordis.home";
+
     /** 单条工具结果在事件里的截断长度 */
     private static final int EVENT_RESULT_MAX = 300;
 
@@ -1926,6 +1935,11 @@ public final class AgentServer implements AutoCloseable {
     private static void printBanner(AgentServer server) {
         System.out.println("[agent-server] listening on http://"
                 + server.config.host() + ":" + server.port());
+        if (server.config.configFile() != null) {
+            System.out.println("[agent-server] config: "
+                    + server.config.configFile().toAbsolutePath().normalize()
+                    + "（命令行参数优先）");
+        }
         System.out.println("[agent-server] workspace: "
                 + server.config.root().toAbsolutePath());
         System.out.println("[agent-server] memory: "
@@ -2092,6 +2106,10 @@ public final class AgentServer implements AutoCloseable {
         System.out.println("  --exec-approve    每次执行前先在网页控制台确认（需至少一个 --allow-exec）；"
                 + "默认不审，只靠白名单。没人点满 " + ApprovalBoard.DEFAULT_TIMEOUT_MS
                 + "ms 就自动拒绝");
+        System.out.println("  --config <file>   指定配置文件（-c / --config= 等价；默认自动查找");
+        System.out.println("                    <cordis.home>/" + DEFAULT_CONFIG_FILE
+                + " 或 ./" + DEFAULT_CONFIG_FILE + "；也可用 " + ENV_CONFIG + " 指定）");
+        System.out.println("  --no-config       忽略配置文件（不自动加载 " + DEFAULT_CONFIG_FILE + "）");
         System.out.println("  --help            显示本帮助");
         System.out.println();
         System.out.println("凭证只从环境变量读：" + ENV_APP_ID + " / " + ENV_BASE_URL
@@ -2187,14 +2205,59 @@ public final class AgentServer implements AutoCloseable {
 
         private CompactionPolicy compaction = CompactionPolicy.defaults();
 
+        private Path configFile;
+
         public static Config parse(String[] args) {
+            String homeProp = System.getProperty(PROP_HOME);
+            Path home = (homeProp == null || homeProp.trim().isEmpty())
+                    ? null : Paths.get(homeProp.trim());
+            return parse(args, home, Paths.get(""));
+        }
+
+        /**
+         * 解析命令行参数并按需合并 {@code cordis.config}（优先级：命令行 > 配置文件 > 环境变量 > 默认值）。
+         * 包内可见重载供单测传入隔离的 {@code cordisHome} 与 {@code workDir}。
+         */
+        static Config parse(String[] args, Path cordisHome, Path workDir) {
+            final List<String> cliArgs = new ArrayList<String>(args.length);
+            String explicitConfig = null;
+            boolean useConfig = true;
+            boolean hasHelp = false;
+            for (int i = 0; i < args.length; i++) {
+                String arg = args[i];
+                if ("--config".equals(arg) || "-c".equals(arg)) {
+                    explicitConfig = value(args, ++i, arg);
+                } else if (arg.startsWith("--config=")) {
+                    explicitConfig = arg.substring("--config=".length());
+                } else if ("--no-config".equals(arg)) {
+                    useConfig = false;
+                } else {
+                    if ("--help".equals(arg) || "-h".equals(arg)) {
+                        hasHelp = true;
+                    }
+                    cliArgs.add(arg);
+                }
+            }
+
+            Path resolvedConfig = null;
+            List<String> effective = new ArrayList<String>();
+            if (useConfig && !hasHelp) {
+                resolvedConfig = resolveConfigFile(explicitConfig, cordisHome, workDir);
+                if (resolvedConfig != null) {
+                    effective.addAll(readConfigFile(resolvedConfig));
+                }
+            }
+            effective.addAll(cliArgs);
+            String[] merged = effective.toArray(new String[effective.size()]);
+
             Config config = new Config();
+            config.configFile = resolvedConfig;
             config.appId = env(ENV_APP_ID, null);
             config.baseUrl = env(ENV_BASE_URL, DEFAULT_BASE_URL);
             config.model = env(ENV_MODEL, DEFAULT_MODEL);
             String envMemory = env(ENV_MEMORY, null);
             if (envMemory != null) {
-                config.memory = Paths.get(envMemory);
+                config.memory = Paths.get(expandHome(envMemory));
             }
             String maxTokens = env(ENV_MAX_TOKENS, null);
             config.maxTokens = maxTokens == null ? 0 : number(ENV_MAX_TOKENS, maxTokens);
@@ -2206,8 +2269,8 @@ public final class AgentServer implements AutoCloseable {
             int compactTriggerTurns = CompactionPolicy.DEFAULT_TRIGGER_TURNS;
             int compactTriggerChars = CompactionPolicy.DEFAULT_TRIGGER_CHARS;
             boolean noCompact = false;
-            for (int i = 0; i < args.length; i++) {
-                String arg = args[i];
+            for (int i = 0; i < merged.length; i++) {
+                String arg = merged[i];
                 if ("--help".equals(arg) || "-h".equals(arg)) {
                     config.help = true;
                 } else if ("--allow-write".equals(arg)) {
@@ -2215,52 +2278,52 @@ public final class AgentServer implements AutoCloseable {
                 } else if ("--debug".equals(arg)) {
                     config.debug = true;
                 } else if ("--compact-keep-head".equals(arg)) {
-                    compactKeepHead = number(arg, value(args, ++i, arg));
+                    compactKeepHead = number(arg, value(merged, ++i, arg));
                 } else if ("--compact-keep-tail".equals(arg)) {
-                    compactKeepTail = number(arg, value(args, ++i, arg));
+                    compactKeepTail = number(arg, value(merged, ++i, arg));
                 } else if ("--compact-trigger-turns".equals(arg)) {
-                    compactTriggerTurns = number(arg, value(args, ++i, arg));
+                    compactTriggerTurns = number(arg, value(merged, ++i, arg));
                 } else if ("--compact-trigger-chars".equals(arg)) {
-                    compactTriggerChars = number(arg, value(args, ++i, arg));
+                    compactTriggerChars = number(arg, value(merged, ++i, arg));
                 } else if ("--no-compact".equals(arg)) {
                     noCompact = true;
                 } else if ("--allow-host".equals(arg)) {
-                    allowedHosts.add(value(args, ++i, arg));
+                    allowedHosts.add(value(merged, ++i, arg));
                 } else if ("--enable-http".equals(arg)) {
                     config.httpEnabled = true;
                 } else if ("--enable-cdp".equals(arg)) {
                     config.cdpBrowser = true;
                 } else if ("--cdp-chrome".equals(arg)) {
-                    config.cdpChrome = value(args, ++i, arg);
+                    config.cdpChrome = value(merged, ++i, arg);
                 } else if ("--cdp-remote".equals(arg)) {
-                    config.cdpRemote = value(args, ++i, arg).trim();
+                    config.cdpRemote = value(merged, ++i, arg).trim();
                 } else if ("--cdp-headful".equals(arg)) {
                     config.cdpHeadless = false;
                     cdpHeadfulRequested = true;
                 } else if ("--allow-exec".equals(arg)) {
-                    allowedPrograms.add(program(value(args, ++i, arg)));
+                    allowedPrograms.add(program(value(merged, ++i, arg)));
                 } else if ("--exec-timeout".equals(arg)) {
-                    config.execTimeoutMs = number(arg, value(args, ++i, arg));
+                    config.execTimeoutMs = number(arg, value(merged, ++i, arg));
                 } else if ("--exec-approve".equals(arg)) {
                     config.execApprove = true;
                 } else if ("--port".equals(arg)) {
-                    config.port = number(arg, value(args, ++i, arg));
+                    config.port = number(arg, value(merged, ++i, arg));
                 } else if ("--bind".equals(arg)) {
-                    config.host = value(args, ++i, arg);
+                    config.host = value(merged, ++i, arg);
                 } else if ("--root".equals(arg)) {
-                    config.root = Paths.get(value(args, ++i, arg));
+                    config.root = Paths.get(expandHome(value(merged, ++i, arg)));
                 } else if ("--memory".equals(arg)) {
-                    config.memory = Paths.get(value(args, ++i, arg));
+                    config.memory = Paths.get(expandHome(value(merged, ++i, arg)));
                 } else if ("--skills".equals(arg)) {
-                    config.skillsDir = Paths.get(value(args, ++i, arg));
+                    config.skillsDir = Paths.get(expandHome(value(merged, ++i, arg)));
                 } else if ("--max-steps".equals(arg)) {
-                    config.maxSteps = number(arg, value(args, ++i, arg));
+                    config.maxSteps = number(arg, value(merged, ++i, arg));
                 } else if ("--max-tokens".equals(arg)) {
-                    config.maxTokens = number(arg, value(args, ++i, arg));
+                    config.maxTokens = number(arg, value(merged, ++i, arg));
                 } else if ("--model".equals(arg)) {
-                    config.model = value(args, ++i, arg);
+                    config.model = value(merged, ++i, arg);
                 } else if ("--base-url".equals(arg)) {
-                    config.baseUrl = value(args, ++i, arg);
+                    config.baseUrl = value(merged, ++i, arg);
                 } else {
                     throw new IllegalArgumentException("unknown option: " + arg);
                 }
@@ -2293,6 +2356,119 @@ public final class AgentServer implements AutoCloseable {
                     : new CompactionPolicy(compactKeepHead, compactKeepTail,
                             compactTriggerTurns, compactTriggerChars);
             return config;
+        }
+
+        private static Path resolveConfigFile(String explicitConfig, Path cordisHome, Path workDir) {
+            String chosen = explicitConfig;
+            if (chosen == null || chosen.trim().isEmpty()) {
+                chosen = env(ENV_CONFIG, null);
+            }
+            if (chosen != null && !chosen.trim().isEmpty()) {
+                Path path = Paths.get(expandHome(chosen.trim()));
+                if (!Files.isRegularFile(path)) {
+                    throw new IllegalArgumentException("配置文件不存在：" + path);
+                }
+                return path;
+            }
+            if (cordisHome != null) {
+                Path inHome = cordisHome.resolve(DEFAULT_CONFIG_FILE);
+                if (Files.isRegularFile(inHome)) {
+                    return inHome;
+                }
+            }
+            if (workDir != null) {
+                Path inWork = workDir.resolve(DEFAULT_CONFIG_FILE);
+                if (Files.isRegularFile(inWork)) {
+                    return inWork;
+                }
+            }
+            return null;
+        }
+
+        private static List<String> readConfigFile(Path file) {
+            List<String> lines;
+            try {
+                lines = Files.readAllLines(file, StandardCharsets.UTF_8);
+            } catch (IOException e) {
+                throw new IllegalArgumentException("读取配置文件失败（" + file + "）：" + e.getMessage());
+            }
+            List<String> out = new ArrayList<String>();
+            for (int i = 0; i < lines.size(); i++) {
+                String raw = lines.get(i);
+                if (i == 0 && raw.startsWith("\uFEFF")) {
+                    raw = raw.substring(1);
+                }
+                String line = raw.trim();
+                if (line.isEmpty() || line.startsWith("#")) {
+                    continue;
+                }
+                int eq = line.indexOf('=');
+                if (eq <= 0) {
+                    LOG.warn("config {} line {} is not key=value, skipped: {}", file, i + 1, line);
+                    continue;
+                }
+                String key = line.substring(0, eq).trim();
+                String val = line.substring(eq + 1).trim();
+                if ("port".equals(key) || "bind".equals(key) || "model".equals(key)
+                        || "base-url".equals(key) || "max-steps".equals(key)
+                        || "max-tokens".equals(key) || "exec-timeout".equals(key)
+                        || "compact-keep-head".equals(key) || "compact-keep-tail".equals(key)
+                        || "compact-trigger-turns".equals(key) || "compact-trigger-chars".equals(key)
+                        || "cdp-chrome".equals(key) || "cdp-remote".equals(key)) {
+                    out.add("--" + key);
+                    out.add(val);
+                } else if ("root".equals(key) || "memory".equals(key) || "skills".equals(key)) {
+                    out.add("--" + key);
+                    out.add(expandHome(val));
+                } else if ("allow-host".equals(key) || "allow-exec".equals(key)) {
+                    for (String item : val.split("[,\\s]+")) {
+                        if (!item.isEmpty()) {
+                            out.add("--" + key);
+                            out.add(item);
+                        }
+                    }
+                } else if ("allow-write".equals(key) || "debug".equals(key)
+                        || "enable-http".equals(key) || "enable-cdp".equals(key)
+                        || "cdp-headful".equals(key) || "exec-approve".equals(key)
+                        || "no-compact".equals(key)) {
+                    if (isTrue(val)) {
+                        out.add("--" + key);
+                    } else if (!isFalse(val)) {
+                        LOG.warn("config {} line {} invalid boolean for {}: '{}' (treated as false)",
+                                file, i + 1, key, val);
+                    }
+                } else {
+                    LOG.warn("config {} line {} unknown key '{}', ignored", file, i + 1, key);
+                }
+            }
+            return out;
+        }
+
+        private static boolean isTrue(String value) {
+            return "1".equals(value) || "true".equalsIgnoreCase(value)
+                    || "yes".equalsIgnoreCase(value) || "on".equalsIgnoreCase(value);
+        }
+
+        private static boolean isFalse(String value) {
+            return "0".equals(value) || "false".equalsIgnoreCase(value)
+                    || "no".equalsIgnoreCase(value) || "off".equalsIgnoreCase(value);
+        }
+
+        private static String expandHome(String path) {
+            if (path == null) {
+                return "";
+            }
+            String home = System.getProperty("user.home");
+            if (home == null || home.isEmpty()) {
+                return path;
+            }
+            if ("~".equals(path)) {
+                return home;
+            }
+            if (path.startsWith("~/") || path.startsWith("~\\")) {
+                return home + path.substring(1);
+            }
+            return path;
         }
 
         /**
@@ -2723,6 +2899,11 @@ public final class AgentServer implements AutoCloseable {
 
         public CompactionPolicy compaction() {
             return compaction;
+        }
+
+        /** 本次启动实际加载的配置文件路径；未加载配置文件时为 null */
+        public Path configFile() {
+            return configFile;
         }
 
     }

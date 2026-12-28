@@ -36,16 +36,16 @@ mvn package -DskipTests
 export CORDIS_JAVA_APP_ID=<你的 API Key>
 
 # 启动服务（默认只读、不出网、不启用浏览器、不执行命令；按需显式放开）
-./scripts/run-agent.sh server --port 8787 --root ~/agent-ws --enable-http --enable-cdp --allow-host '*'
+java -jar target/cordis-java.jar server --port 8787 --root ~/agent-ws --enable-http --enable-cdp --allow-host '*'
 ```
 
 启动后直接打开浏览器访问 **`http://127.0.0.1:8787/`** 使用网页控制台，或在另一终端运行命令行客户端：
 
 ```bash
-./scripts/run-agent.sh cli
+java -jar target/cordis-java.jar cli
 ```
 
-> 常用启动参数可写入 `cordis.config`（支持 `--config` / `--no-config`，命令行优先）；记忆库默认脱离工作区隔离存放，也可用 `--memory <file>` 自定义。全部 25 个 CLI 参数与接口详情见 [服务、接口与客户端参考](docs/docs/guide/server-and-cli.md)。
+> 常用启动参数可直接写入当前目录的 `cordis.config`（`AgentServer` 原生读取，支持 `--config` / `--no-config`，命令行优先）；记忆库默认脱离工作区隔离存放，也可用 `--memory <file>` 自定义。全部 CLI 参数与接口详情见 [服务、接口与客户端参考](docs/docs/guide/server-and-cli.md)。
 
 ### 2. Docker 一键运行（内置 / 外置 Chrome）
 
@@ -109,7 +109,7 @@ src/main/java/cordis/
 ## 验证
 
 ```bash
-# 核心模块单元测试（12 个测试类、38 条用例，纯离线秒级跑完）
+# 核心模块单元测试（13 个测试类、43 条用例，纯离线秒级跑完）
 mvn test
 
 # 端到端服务回归（38 条断言，含流式、并发、压缩、记忆库防护、纯 CDP、人审）

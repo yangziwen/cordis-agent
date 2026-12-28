@@ -30,6 +30,7 @@ import cordis.agent.Tool;
 import cordis.agent.ToolService;
 import cordis.agent.llm.OpenAiLlmClient;
 import cordis.app.AgentServer;
+import cordis.app.ServerConfig;
 import cordis.http.HttpAccessPolicy;
 
 /**
@@ -70,7 +71,7 @@ public final class AgentServerDemo {
             }
         }
 
-        AgentServer.Config config = new AgentServer.Config()
+        ServerConfig config = new ServerConfig()
                 .port(port)
                 .root(root)
                 .memory(root.resolve(".selftest-db").resolve("main.db"))
@@ -277,7 +278,7 @@ public final class AgentServerDemo {
         OpenAiLlmClient client = new OpenAiLlmClient(
                 "http://127.0.0.1:" + mockGateway.getAddress().getPort() + "/v1",
                 "test-key", "mock-stream", true, 0);
-        AgentServer server = new AgentServer(new AgentServer.Config()
+        AgentServer server = new AgentServer(new ServerConfig()
                 .port(0)
                 .root(root.resolve("stream-e2e"))
                 .memory(root.resolve(".selftest-db").resolve("stream-e2e.db"))
@@ -349,7 +350,7 @@ public final class AgentServerDemo {
         };
 
         // 1) 按轮数触发：保前 2 轮 + 最近 3 轮，满 7 轮触发
-        AgentServer server = new AgentServer(new AgentServer.Config()
+        AgentServer server = new AgentServer(new ServerConfig()
                 .port(0)
                 .root(root.resolve("compact-turns"))
                 .memory(root.resolve(".selftest-db").resolve("compact-turns.db"))
@@ -436,7 +437,7 @@ public final class AgentServerDemo {
 
         // 2) 按字符数阈值触发：保前 1 轮 + 最近 1 轮，关闭按轮触发（0），字符阈值 120
         summaryPrompts.clear();
-        AgentServer charServer = new AgentServer(new AgentServer.Config()
+        AgentServer charServer = new AgentServer(new ServerConfig()
                 .port(0)
                 .root(root.resolve("compact-chars"))
                 .memory(root.resolve(".selftest-db").resolve("compact-chars.db"))
@@ -491,7 +492,7 @@ public final class AgentServerDemo {
         Path defaultWs = root.resolve("mem-default-" + System.nanoTime());
         Path createdExternalDir = null;
         try {
-            AgentServer first = new AgentServer(new AgentServer.Config()
+            AgentServer first = new AgentServer(new ServerConfig()
                     .port(0)
                     .root(defaultWs)
                     .llm(new OfflineLlm())).start();
@@ -520,7 +521,7 @@ public final class AgentServerDemo {
             }
 
             // 重启一个新实例指向同一 --root，应命中同一 memory.db 并恢复会话历史
-            AgentServer second = new AgentServer(new AgentServer.Config()
+            AgentServer second = new AgentServer(new ServerConfig()
                     .port(0)
                     .root(defaultWs)
                     .llm(new OfflineLlm())).start();
@@ -551,7 +552,7 @@ public final class AgentServerDemo {
 
         // 2) 显式 --memory 指定任意路径
         Path customDb = root.resolve(".selftest-db").resolve("custom-shared.db");
-        AgentServer custom = new AgentServer(new AgentServer.Config()
+        AgentServer custom = new AgentServer(new ServerConfig()
                 .port(0)
                 .root(root.resolve("mem-custom"))
                 .memory(customDb)
@@ -582,7 +583,7 @@ public final class AgentServerDemo {
         if (!Files.exists(legacyFile)) {
             Files.createFile(legacyFile);
         }
-        AgentServer legacy = new AgentServer(new AgentServer.Config()
+        AgentServer legacy = new AgentServer(new ServerConfig()
                 .port(0)
                 .root(legacyWs)
                 .allowWrite(true)
@@ -1107,9 +1108,9 @@ public final class AgentServerDemo {
     }
 
     /** 自检用的 server 配置（与主流程同构，只少了 sleep 工具） */
-    private static AgentServer.Config selftestConfig(Path root) {
+    private static ServerConfig selftestConfig(Path root) {
         Path dbDir = root.getParent() == null ? root : root.getParent().resolve(".selftest-db");
-        return new AgentServer.Config()
+        return new ServerConfig()
                 .port(0)
                 .root(root)
                 .memory(dbDir.resolve(root.getFileName() + ".db"))

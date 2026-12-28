@@ -17,14 +17,14 @@ import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
 /**
- * {@link AgentServer.Config#parse(String[])} 与 {@link AgentServer#defaultExternalMemoryPath(Path)}
+ * {@link ServerConfig#parse(String[])} 与 {@link AgentServer#defaultExternalMemoryPath(Path)}
  * 纯逻辑单测：不启动 HTTP 服务，专守 CLI 参数解析、互斥校验与外部记忆路径确定性。
  */
-public class AgentServerConfigTest {
+public class ServerConfigTest {
 
     @Test
     public void defaultsAreSafeAndConsistent() {
-        AgentServer.Config cfg = AgentServer.Config.parse(new String[]{"--no-config"});
+        ServerConfig cfg = ServerConfig.parse(new String[]{"--no-config"});
         assertEquals(AgentServer.DEFAULT_PORT, cfg.port());
         assertEquals(AgentServer.DEFAULT_HOST, cfg.host());
         assertEquals(64, cfg.maxSteps());
@@ -45,7 +45,7 @@ public class AgentServerConfigTest {
 
     @Test
     public void parsesAllCoreOptionsAndNormalizesExecProgram() {
-        AgentServer.Config cfg = AgentServer.Config.parse(new String[]{
+        ServerConfig cfg = ServerConfig.parse(new String[]{
                 "--no-config",
                 "--port", "9090",
                 "--bind", "0.0.0.0",
@@ -98,7 +98,7 @@ public class AgentServerConfigTest {
     @Test
     public void enforcesMutualExclusionsAndGuards() {
         // --no-compact 关闭压缩
-        AgentServer.Config noCompact = AgentServer.Config.parse(
+        ServerConfig noCompact = ServerConfig.parse(
                 new String[]{"--no-config", "--no-compact"});
         assertFalse(noCompact.compaction().enabled());
 
@@ -121,7 +121,7 @@ public class AgentServerConfigTest {
         expectIllegalArg(new String[]{"--config", "/no/such/cordis-test.config"}, "配置文件不存在");
 
         // --help 跳过配置文件加载（即使显式指定了不存在的配置文件也不阻碍打印帮助）
-        AgentServer.Config helpCfg = AgentServer.Config.parse(
+        ServerConfig helpCfg = ServerConfig.parse(
                 new String[]{"--config", "/no/such/cordis-test.config", "--help"});
         assertTrue(helpCfg.help());
     }
@@ -151,7 +151,7 @@ public class AgentServerConfigTest {
         Files.write(file, content.getBytes(StandardCharsets.UTF_8));
 
         // 命令行覆盖 port 与 model，并开启 debug
-        AgentServer.Config cfg = AgentServer.Config.parse(new String[]{
+        ServerConfig cfg = ServerConfig.parse(new String[]{
                 "--config", file.toString(),
                 "--port", "9099",
                 "--model", "override-model",
@@ -180,7 +180,7 @@ public class AgentServerConfigTest {
         assertEquals(Paths.get(userHome, ".cordis", "custom-test.db"), cfg.memory());
 
         // --no-config 抑制 --config
-        AgentServer.Config suppressed = AgentServer.Config.parse(new String[]{
+        ServerConfig suppressed = ServerConfig.parse(new String[]{
                 "--config", file.toString(), "--no-config"
         });
         assertNull(suppressed.configFile());
@@ -196,19 +196,19 @@ public class AgentServerConfigTest {
         Files.write(workCfg, "port = 8801\n".getBytes(StandardCharsets.UTF_8));
 
         // home 下没有配置时，命中 workDir/cordis.config
-        AgentServer.Config fromWork = AgentServer.Config.parse(new String[0], homeDir, workDir);
+        ServerConfig fromWork = ServerConfig.parse(new String[0], homeDir, workDir);
         assertEquals(workCfg, fromWork.configFile());
         assertEquals(8801, fromWork.port());
 
         // home 下存在配置时，优先命中 home/cordis.config
         Path homeCfg = homeDir.resolve(AgentServer.DEFAULT_CONFIG_FILE);
         Files.write(homeCfg, "port = 8802\n".getBytes(StandardCharsets.UTF_8));
-        AgentServer.Config fromHome = AgentServer.Config.parse(new String[0], homeDir, workDir);
+        ServerConfig fromHome = ServerConfig.parse(new String[0], homeDir, workDir);
         assertEquals(homeCfg, fromHome.configFile());
         assertEquals(8802, fromHome.port());
 
         // --no-config 跳过两处自动发现
-        AgentServer.Config ignored = AgentServer.Config.parse(
+        ServerConfig ignored = ServerConfig.parse(
                 new String[]{"--no-config"}, homeDir, workDir);
         assertNull(ignored.configFile());
         assertEquals(AgentServer.DEFAULT_PORT, ignored.port());
@@ -243,7 +243,7 @@ public class AgentServerConfigTest {
 
     private static void expectIllegalArg(String[] args, String expectedText) {
         try {
-            AgentServer.Config.parse(args);
+            ServerConfig.parse(args);
             fail("expected IllegalArgumentException containing: " + expectedText);
         } catch (IllegalArgumentException e) {
             assertTrue("unexpected message: " + e.getMessage(),

@@ -98,7 +98,7 @@ mvn test
 | `AgentCoreTest` | `cordis.agent`：`ToolCallAggregator` 乱序分片聚合、`ToolCallCodec` 编解码、`ToolError` JSON 转义、`ToolService` 热插拔、`AgentService` 并发工具/流式 `delta`/异常回填/`maxSteps` 强制收尾/轮间取消 |
 | `MemoryAndCompactionTest` | `cordis.agent`：`CompactionPolicy` 阈值与校验、`MemoryService` `qa` 主干分离与尾部自修复、`SessionService` 同会话串行与跨会话并发、`ContextCompactor` 滚动压缩与失败降级 |
 | `KitAndToolAdaptersTest` | `cordis.agent.kit` / 工具适配：`AgentKitPlugin` 级联装配卸载、`HttpKitPlugin`/`ShellKitPlugin` 按 policy 空转与挂载、`run_script` 拒绝转 JSON、`use_skill` 窗口续读与自纠错 |
-| `AgentServerConfigTest` | `cordis.app`：`AgentServer.Config.parse` 全参数解析与互斥校验、`defaultExternalMemoryPath` 路径确定性与清洗 |
+| `ServerConfigTest` | `cordis.app`：`ServerConfig.parse` 全参数与 `cordis.config` 解析、互斥校验、`defaultExternalMemoryPath` 路径确定性与清洗 |
 
 ### 端到端 Demo 回归
 

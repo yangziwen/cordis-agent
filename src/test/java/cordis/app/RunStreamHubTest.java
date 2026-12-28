@@ -176,7 +176,7 @@ public class RunStreamHubTest {
             }
         };
 
-        AgentServer server = new AgentServer(new AgentServer.Config()
+        AgentServer server = new AgentServer(new ServerConfig()
                 .port(0)
                 .root(root)
                 .memory(root.resolve("test.db"))

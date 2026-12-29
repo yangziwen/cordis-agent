@@ -65,7 +65,7 @@ docker run --rm -p 8787:8787 \
 ```bash
 ./scripts/build-dist.sh --list-targets         # 查看各平台 JDK 就绪状态
 ./scripts/build-dist.sh --target mac-arm       # 支持 mac-arm / mac-intel / windows / linux-x64
-# 解压后直接运行：./bin/cordis server（Windows 为 .\bin\cordis.bat server）
+# 解压后直接运行：./bin/cordis app（独立无地址栏桌面窗）或 ./bin/cordis server（Windows 为 .\bin\cordis.bat）
 ```
 
 > Docker 参数覆盖、外置浏览器连 `cdp-remote` 以及跨平台绿色包环境准备，详见 [部署与分发指南](docs/docs/guide/deployment.md)。

@@ -653,6 +653,7 @@ write_posix_launcher() {
 # 本脚本通过 -Dcordis.home 告知安装根目录（先查同级 cordis.config，再查当前目录）。
 #
 # 用法：
+#   cordis app [选项...]           # 启动服务并弹出无地址栏独立桌面窗口（关窗自动停服）
 #   cordis server [选项...]        # 启动 AgentServer（支持 --config / --no-config）
 #   cordis cli [地址] [选项...]    # 启动控制台客户端
 #   cordis --version               # 查看版本与内置运行时信息
@@ -674,6 +675,10 @@ DIST_HOME=$(cd "$BIN_DIR/.." && pwd)
 
 JAVA_BIN="$DIST_HOME/runtime/bin/java"
 JAR="$DIST_HOME/lib/cordis-java.jar"
+
+note() {
+    printf '[cordis] %s\n' "$*" >&2
+}
 
 fail() {
     printf '[cordis] %s\n' "$*" >&2
@@ -699,6 +704,165 @@ case "$RUNTIME_MAJOR" in
         fi
         ;;
 esac
+
+find_app_browser() {
+    if [ -n "${CORDIS_APP_BROWSER:-}" ]; then
+        if [ -x "$CORDIS_APP_BROWSER" ]; then
+            printf '%s\n' "$CORDIS_APP_BROWSER"
+            return 0
+        fi
+        if command -v "$CORDIS_APP_BROWSER" >/dev/null 2>&1; then
+            command -v "$CORDIS_APP_BROWSER"
+            return 0
+        fi
+        fail "CORDIS_APP_BROWSER 指向的可执行文件不可用：$CORDIS_APP_BROWSER"
+    fi
+    local candidate
+    if [ "$(uname -s)" = "Darwin" ]; then
+        for candidate in \
+            "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" \
+            "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge" \
+            "/Applications/Chromium.app/Contents/MacOS/Chromium" \
+            "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser"
+        do
+            if [ -x "$candidate" ]; then
+                printf '%s\n' "$candidate"
+                return 0
+            fi
+        done
+    else
+        for candidate in google-chrome google-chrome-stable microsoft-edge chromium chromium-browser brave-browser; do
+            if command -v "$candidate" >/dev/null 2>&1; then
+                command -v "$candidate"
+                return 0
+            fi
+        done
+    fi
+    return 1
+}
+
+run_app() {
+    if [ "${1:-}" = "--help" ] || [ "${1:-}" = "-h" ]; then
+        cat <<'HELP'
+用法: cordis app [AgentServer 选项...]
+
+启动 AgentServer 并以无地址栏独立窗口（Chrome / Edge --app 模式）打开网页控制台；
+退出窗口（macOS 按 Cmd+Q，Linux 关闭窗口）或按 Ctrl-C 时自动停止后台服务。
+所有额外参数与 cordis.config 均透传给 server。
+
+可选环境变量：
+  CORDIS_APP_BROWSER   显式指定 Chrome / Edge / Chromium 可执行文件路径
+  CORDIS_APP_SIZE      初始窗口尺寸（默认 1280,820）
+  CORDIS_APP_PROFILE   独立浏览器配置目录（默认 ~/.cordis/app-profile）
+HELP
+        return 0
+    fi
+
+    # 不能用 local：trap cleanup EXIT 在函数返回后才执行，set -u 下会报 unbound variable
+    APP_LOG_FILE=$(mktemp)
+    APP_SERVER_PID=""
+    APP_BROWSER_PID=""
+    APP_TAIL_PID=""
+
+    cleanup_app() {
+        if [ -n "${APP_TAIL_PID:-}" ]; then
+            kill "$APP_TAIL_PID" 2>/dev/null || true
+            APP_TAIL_PID=""
+        fi
+        if [ -n "${APP_BROWSER_PID:-}" ] && kill -0 "$APP_BROWSER_PID" 2>/dev/null; then
+            kill "$APP_BROWSER_PID" 2>/dev/null || true
+            APP_BROWSER_PID=""
+        fi
+        if [ -n "${APP_SERVER_PID:-}" ] && kill -0 "$APP_SERVER_PID" 2>/dev/null; then
+            kill "$APP_SERVER_PID" 2>/dev/null || true
+            local i=0
+            while [ "$i" -lt 30 ] && kill -0 "$APP_SERVER_PID" 2>/dev/null; do
+                sleep 0.1
+                i=$((i + 1))
+            done
+            if kill -0 "$APP_SERVER_PID" 2>/dev/null; then
+                kill -9 "$APP_SERVER_PID" 2>/dev/null || true
+            fi
+            APP_SERVER_PID=""
+        fi
+        if [ -n "${APP_LOG_FILE:-}" ]; then
+            rm -f "$APP_LOG_FILE"
+            APP_LOG_FILE=""
+        fi
+    }
+    trap cleanup_app EXIT INT TERM
+
+    "$JAVA_BIN" ${JVM_EXTRA[@]+"${JVM_EXTRA[@]}"} ${JAVA_OPTS:-} \
+        "-Dcordis.home=$DIST_HOME" -jar "$JAR" server "$@" >"$APP_LOG_FILE" 2>&1 &
+    APP_SERVER_PID=$!
+
+    local url="" waited=0
+    while [ "$waited" -lt 300 ]; do
+        url=$(grep -Eo '网页控制台：[[:space:]]*http://[^[:space:]]+' "$APP_LOG_FILE" 2>/dev/null \
+            | head -1 | sed -E 's/.*(http:\/\/[^[:space:]]+).*/\1/' || true)
+        if [ -n "$url" ]; then
+            break
+        fi
+        if ! kill -0 "$APP_SERVER_PID" 2>/dev/null; then
+            cat "$APP_LOG_FILE" >&2
+            local code=1
+            wait "$APP_SERVER_PID" || code=$?
+            APP_SERVER_PID=""
+            exit "$code"
+        fi
+        sleep 0.1
+        waited=$((waited + 1))
+    done
+
+    cat "$APP_LOG_FILE"
+    if [ -z "$url" ]; then
+        fail "等待服务就绪超时（30s），请检查上方日志"
+    fi
+
+    local printed_lines
+    printed_lines=$(wc -l < "$APP_LOG_FILE" | tr -d ' ')
+    tail -n "+$((printed_lines + 1))" -f "$APP_LOG_FILE" &
+    APP_TAIL_PID=$!
+
+    local browser_bin=""
+    if browser_bin=$(find_app_browser); then
+        local profile_dir="${CORDIS_APP_PROFILE:-$HOME/.cordis/app-profile}"
+        local app_size="${CORDIS_APP_SIZE:-1280,820}"
+        mkdir -p "$profile_dir"
+        note "启动独立窗口：${url}（关闭应用窗口或按 Ctrl-C 退出）"
+        local start_sec elapsed
+        start_sec=$(date +%s)
+        "$browser_bin" \
+            "--app=$url" \
+            "--user-data-dir=$profile_dir" \
+            "--window-size=$app_size" \
+            --no-first-run \
+            --no-default-browser-check >/dev/null 2>&1 &
+        APP_BROWSER_PID=$!
+        wait "$APP_BROWSER_PID" 2>/dev/null || true
+        APP_BROWSER_PID=""
+        elapsed=$(($(date +%s) - start_sec))
+        if [ "$elapsed" -lt 2 ] && kill -0 "$APP_SERVER_PID" 2>/dev/null; then
+            note "窗口已交给已有实例打开，按 Ctrl-C 停止后台服务"
+            wait "$APP_SERVER_PID" 2>/dev/null || true
+        fi
+    else
+        note "未检测到 Chrome / Edge / Chromium，改用系统默认浏览器打开：${url}"
+        if [ "$(uname -s)" = "Darwin" ]; then
+            open "$url" >/dev/null 2>&1 || true
+        elif command -v xdg-open >/dev/null 2>&1; then
+            xdg-open "$url" >/dev/null 2>&1 || true
+        fi
+        note "按 Ctrl-C 停止后台服务"
+        wait "$APP_SERVER_PID" 2>/dev/null || true
+    fi
+}
+
+if [ "${1:-}" = "app" ]; then
+    shift
+    run_app "$@"
+    exit $?
+fi
 
 exec "$JAVA_BIN" ${JVM_EXTRA[@]+"${JVM_EXTRA[@]}"} ${JAVA_OPTS:-} \
     "-Dcordis.home=$DIST_HOME" -jar "$JAR" "$@"
@@ -735,8 +899,13 @@ if not exist "%JAR%" (
 
 if /I "%~1"=="--version" goto :show_version
 if /I "%~1"=="-v" goto :show_version
+if /I "%~1"=="app" goto :run_app
 
 "%JAVA_BIN%" %JVM_EXTRA% %JAVA_OPTS% "-Dcordis.home=%DIST_HOME%" -jar "%JAR%" %*
+exit /b %ERRORLEVEL%
+
+:run_app
+powershell -NoProfile -ExecutionPolicy Bypass -File "%DIST_HOME%\bin\cordis-app.ps1" -DistHome "%DIST_HOME%" -JavaBin "%JAVA_BIN%" -JarPath "%JAR%" -JvmExtra "%JVM_EXTRA%" %*
 exit /b %ERRORLEVEL%
 
 :show_version
@@ -747,6 +916,165 @@ EOF
     sed "s/@@CORDIS_VERSION@@/${VERSION}/g; s/@@TARGET_ID@@/${TARGET_ID}/g; s|@@WIN_NATIVE_FLAG@@|${native_flag}|g" \
         "$BUNDLE_DIR/bin/cordis.bat" > "$BUNDLE_DIR/bin/cordis.bat.tmp"
     mv "$BUNDLE_DIR/bin/cordis.bat.tmp" "$BUNDLE_DIR/bin/cordis.bat"
+
+    cat > "$BUNDLE_DIR/bin/cordis-app.ps1" <<'EOF'
+param(
+    [Parameter(Mandatory = $true)][string]$DistHome,
+    [Parameter(Mandatory = $true)][string]$JavaBin,
+    [Parameter(Mandatory = $true)][string]$JarPath,
+    [string]$JvmExtra = "",
+    [Parameter(ValueFromRemainingArguments = $true)][string[]]$RawArgs
+)
+
+$ErrorActionPreference = "Stop"
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+
+# RawArgs[0] 是来自 cordis.bat %* 的子命令名 "app"
+$ServerArgs = @()
+if ($RawArgs -and $RawArgs.Count -gt 1) {
+    $ServerArgs = $RawArgs[1..($RawArgs.Count - 1)]
+}
+
+if ($ServerArgs.Count -gt 0 -and ($ServerArgs[0] -eq "--help" -or $ServerArgs[0] -eq "-h")) {
+    Write-Host @"
+用法: cordis.bat app [AgentServer 选项...]
+
+启动 AgentServer 并以无地址栏独立窗口（Edge / Chrome --app 模式）打开网页控制台；
+关闭窗口或按 Ctrl-C 时自动停止后台服务。所有额外参数与 cordis.config 均透传给 server。
+
+可选环境变量：
+  CORDIS_APP_BROWSER   显式指定 Edge / Chrome 可执行文件路径
+  CORDIS_APP_SIZE      初始窗口尺寸（默认 1280,820）
+  CORDIS_APP_PROFILE   独立浏览器配置目录（默认 %USERPROFILE%\.cordis\app-profile）
+"@
+    exit 0
+}
+
+function Find-AppBrowser {
+    if ($env:CORDIS_APP_BROWSER) {
+        if (Test-Path -LiteralPath $env:CORDIS_APP_BROWSER) {
+            return $env:CORDIS_APP_BROWSER
+        }
+        $cmd = Get-Command $env:CORDIS_APP_BROWSER -ErrorAction SilentlyContinue
+        if ($cmd) { return $cmd.Source }
+        throw "[cordis] CORDIS_APP_BROWSER 不可用：$($env:CORDIS_APP_BROWSER)"
+    }
+    $candidates = @(
+        "$env:ProgramFiles (x86)\Microsoft\Edge\Application\msedge.exe",
+        "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe",
+        "$env:ProgramFiles\Google\Chrome\Application\chrome.exe",
+        "$env:ProgramFiles (x86)\Google\Chrome\Application\chrome.exe",
+        "$env:LOCALAPPDATA\Google\Chrome\Application\chrome.exe",
+        "$env:ProgramFiles\BraveSoftware\Brave-Browser\Application\brave.exe"
+    )
+    foreach ($p in $candidates) {
+        if ($p -and (Test-Path -LiteralPath $p)) {
+            return $p
+        }
+    }
+    return $null
+}
+
+function Quote-Arg([string]$a) {
+    if ($null -eq $a -or $a -eq "") { return '""' }
+    if ($a -notmatch '[\s"]') { return $a }
+    return '"' + ($a -replace '(\\*)"', '$1$1\"' -replace '(\\+)$', '$1$1') + '"'
+}
+
+$jvmTokens = @()
+if ($JvmExtra) { $jvmTokens += ($JvmExtra -split '\s+' | Where-Object { $_ -ne "" }) }
+if ($env:JAVA_OPTS) { $jvmTokens += ($env:JAVA_OPTS -split '\s+' | Where-Object { $_ -ne "" }) }
+$allJavaArgs = @()
+$allJavaArgs += $jvmTokens
+$allJavaArgs += "-Dcordis.home=$DistHome"
+$allJavaArgs += "-jar"
+$allJavaArgs += $JarPath
+$allJavaArgs += "server"
+$allJavaArgs += $ServerArgs
+
+$psi = New-Object System.Diagnostics.ProcessStartInfo
+$psi.FileName = $JavaBin
+$psi.Arguments = (($allJavaArgs | ForEach-Object { Quote-Arg $_ }) -join ' ')
+$psi.UseShellExecute = $false
+$psi.RedirectStandardOutput = $true
+$psi.RedirectStandardError = $true
+$psi.StandardOutputEncoding = [System.Text.Encoding]::UTF8
+$psi.StandardErrorEncoding = [System.Text.Encoding]::UTF8
+
+$server = New-Object System.Diagnostics.Process
+$server.StartInfo = $psi
+
+$url = $null
+$browserProc = $null
+
+try {
+    [void]$server.Start()
+    $stderrTask = $server.StandardError.ReadToEndAsync()
+    $deadline = (Get-Date).AddSeconds(30)
+
+    while (-not $url) {
+        if ($server.HasExited) {
+            $restOut = $server.StandardOutput.ReadToEnd()
+            if ($restOut) { Write-Host $restOut }
+            $errText = $stderrTask.Result
+            if ($errText) { [Console]::Error.Write($errText) }
+            exit $server.ExitCode
+        }
+        $lineTask = $server.StandardOutput.ReadLineAsync()
+        while (-not $lineTask.IsCompleted) {
+            if ((Get-Date) -gt $deadline) {
+                throw "[cordis] 等待服务就绪超时（30s）"
+            }
+            Start-Sleep -Milliseconds 100
+        }
+        $line = $lineTask.Result
+        if ($null -eq $line) {
+            Start-Sleep -Milliseconds 100
+            continue
+        }
+        Write-Host $line
+        if ($line -match 'http://[^\s]+') {
+            if ($line -match '网页控制台') {
+                $url = $Matches[0]
+            }
+        }
+    }
+
+    $browserBin = Find-AppBrowser
+    if ($browserBin) {
+        $profileDir = if ($env:CORDIS_APP_PROFILE) { $env:CORDIS_APP_PROFILE } else { Join-Path $env:USERPROFILE ".cordis\app-profile" }
+        $appSize = if ($env:CORDIS_APP_SIZE) { $env:CORDIS_APP_SIZE } else { "1280,820" }
+        New-Item -ItemType Directory -Force -Path $profileDir | Out-Null
+        [Console]::Error.WriteLine("[cordis] 启动独立窗口：$url（关闭窗口或按 Ctrl-C 退出）")
+        $startAt = Get-Date
+        $bArgs = @(
+            "--app=$url",
+            "--user-data-dir=$profileDir",
+            "--window-size=$appSize",
+            "--no-first-run",
+            "--no-default-browser-check"
+        )
+        $browserProc = Start-Process -FilePath $browserBin -ArgumentList $bArgs -PassThru
+        $browserProc.WaitForExit()
+        $elapsed = ((Get-Date) - $startAt).TotalSeconds
+        if ($elapsed -lt 2 -and -not $server.HasExited) {
+            [Console]::Error.WriteLine("[cordis] 窗口已交给已有实例打开，按 Ctrl-C 停止后台服务")
+            $server.WaitForExit()
+        }
+    } else {
+        [Console]::Error.WriteLine("[cordis] 未检测到 Edge / Chrome，改用默认浏览器打开：$url（按 Ctrl-C 停止后台服务）")
+        Start-Process $url
+        $server.WaitForExit()
+    }
+} finally {
+    if ($browserProc -and -not $browserProc.HasExited) {
+        try { $browserProc.Kill() } catch {}
+    }
+    if ($server -and -not $server.HasExited) {
+        try { $server.Kill() } catch {}
+    }
+}
+EOF
 }
 
 if [ "$TARGET_OS" = "windows" ]; then
@@ -799,27 +1127,30 @@ cordis-java ${VERSION} (${TARGET_ID}) 免安装绿色包
 
 本包已内置裁剪后的 Java 运行时（runtime\），目标 Windows 机器无需安装 Java。
 
-1. 设置 API Key 并启动服务
+1. 设置 API Key 并启动（独立桌面窗 / 服务端）
 
    PowerShell：
      \$env:CORDIS_JAVA_APP_ID = "<你的 API Key>"
      # 以下两项可选（默认 https://api.deepseek.com 与 deepseek-flash）：
      # \$env:CORDIS_JAVA_BASE_URL = "https://api.deepseek.com"
      # \$env:CORDIS_JAVA_MODEL = "deepseek-flash"
+
+     # 方式 A：无地址栏独立桌面窗口（自动调用本机 Edge/Chrome --app 模式，关窗自动停服）
+     .\bin\cordis.bat app --enable-cdp --allow-host '*' --allow-write --enable-http
+
+     # 方式 B：仅启动后台服务，手动在浏览器打开 http://127.0.0.1:8787/
      .\bin\cordis.bat server --enable-cdp --allow-host '*' --allow-write --enable-http
 
    CMD：
      set CORDIS_JAVA_APP_ID=<你的 API Key>
-     bin\cordis.bat server --enable-cdp --allow-host "*" --allow-write --enable-http
-
-   启动后打开浏览器访问：http://127.0.0.1:8787/
+     bin\cordis.bat app --enable-cdp --allow-host "*" --allow-write --enable-http
 
 2. 启动命令行客户端
    .\bin\cordis.bat cli
 
 3. 使用配置文件（推荐）
    将 cordis.config.example 复制为 cordis.config 并按需修改，
-   之后只需执行：.\bin\cordis.bat server
+   之后只需执行：.\bin\cordis.bat app  （或 .\bin\cordis.bat server）
 
 4. 查看版本
    .\bin\cordis.bat --version
@@ -831,21 +1162,23 @@ cordis-java ${VERSION} (${TARGET_ID}) 免安装绿色包
 
 本包已内置裁剪后的 Java 运行时（runtime/），无需在目标机器上安装 Java。
 
-1. 快速启动服务
+1. 快速启动（独立桌面窗 / 服务端）
    export CORDIS_JAVA_APP_ID=<你的 API Key>
    # 以下两项可选（默认 https://api.deepseek.com 与 deepseek-flash）：
    # export CORDIS_JAVA_BASE_URL=https://api.deepseek.com
    # export CORDIS_JAVA_MODEL=deepseek-flash
 
-   ./bin/cordis server --port 8787 --root ~/agent-ws --enable-cdp --allow-host '*'
+   # 方式 A：无地址栏独立桌面窗口（自动调用本机 Chrome/Edge --app 模式，退出窗口自动停服）
+   ./bin/cordis app --port 8787 --root ~/agent-ws --enable-cdp --allow-host '*'
 
-   启动后打开浏览器访问：http://127.0.0.1:8787/
+   # 方式 B：仅启动后台服务，手动在浏览器打开 http://127.0.0.1:8787/
+   ./bin/cordis server --port 8787 --root ~/agent-ws --enable-cdp --allow-host '*'
 
 2. 启动命令行客户端
    ./bin/cordis cli
 
 3. 常用配置（可选）
-   cp cordis.config.example cordis.config   # 按需修改后直接 ./bin/cordis server
+   cp cordis.config.example cordis.config   # 按需修改后直接 ./bin/cordis app 或 ./bin/cordis server
 
 4. 全局命令（可选）
    ln -s "\$(pwd)/bin/cordis" /usr/local/bin/cordis

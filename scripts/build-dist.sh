@@ -824,10 +824,20 @@ HELP
     tail -n "+$((printed_lines + 1))" -f "$APP_LOG_FILE" &
     APP_TAIL_PID=$!
 
+    local app_size="${CORDIS_APP_SIZE:-1280,820}"
+    local native_app="$DIST_HOME/Cordis.app/Contents/MacOS/Cordis"
+    if [ -z "${CORDIS_APP_BROWSER:-}" ] && [ "$(uname -s)" = "Darwin" ] && [ -x "$native_app" ]; then
+        note "启动原生桌面窗口（Cordis.app）：${url}（关闭窗口或按 Ctrl-C 退出）"
+        "$native_app" "$url" "$app_size" >/dev/null 2>&1 &
+        APP_BROWSER_PID=$!
+        wait "$APP_BROWSER_PID" 2>/dev/null || true
+        APP_BROWSER_PID=""
+        return 0
+    fi
+
     local browser_bin=""
     if browser_bin=$(find_app_browser); then
         local profile_dir="${CORDIS_APP_PROFILE:-$HOME/.cordis/app-profile}"
-        local app_size="${CORDIS_APP_SIZE:-1280,820}"
         mkdir -p "$profile_dir"
         note "启动独立窗口：${url}（关闭应用窗口或按 Ctrl-C 退出）"
         local start_sec elapsed
@@ -1077,10 +1087,137 @@ try {
 EOF
 }
 
+build_macos_app() {
+    local objc_src="$SCRIPT_DIR/macos/CordisWebView.m"
+    if [ ! -f "$objc_src" ]; then
+        note "跳过 Cordis.app：未找到 $objc_src"
+        return 0
+    fi
+    if [ "$HOST_OS" != "macos" ] || ! command -v clang >/dev/null 2>&1; then
+        note "跳过 Cordis.app（需要 macOS 与 clang）；bin/cordis app 将自动回退到 Chrome/Edge --app 模式"
+        return 0
+    fi
+
+    local clang_arch
+    case "$TARGET_ARCH" in
+        arm64) clang_arch="arm64" ;;
+        x64)   clang_arch="x86_64" ;;
+        *)     note "跳过 Cordis.app：不支持的 macOS 架构 $TARGET_ARCH"; return 0 ;;
+    esac
+
+    local app_dir="$BUNDLE_DIR/Cordis.app"
+    local contents="$app_dir/Contents"
+    mkdir -p "$contents/MacOS" "$contents/Resources"
+
+    note "编译 macOS 原生桌面壳 Cordis.app（${clang_arch}，系统 WKWebView）..."
+    if ! clang -O2 -fobjc-arc -fno-modules \
+        -arch "$clang_arch" \
+        -mmacosx-version-min=11.0 \
+        -framework Cocoa \
+        -framework WebKit \
+        "$objc_src" \
+        -o "$contents/MacOS/Cordis"
+    then
+        note "警告：Cordis.app 编译失败，已移除；bin/cordis app 将回退到 Chrome/Edge --app 模式"
+        rm -rf "$app_dir"
+        return 0
+    fi
+    chmod +x "$contents/MacOS/Cordis"
+
+    # 生成 macOS 圆角图标（1024x1024 透明边距 + 824x824 圆角矩形 + 投影），再转为全尺寸 cordis.icns
+    local logo_png=""
+    if [ -f "$REPO_ROOT/docs/docs/.vuepress/public/logo.png" ]; then
+        logo_png="$REPO_ROOT/docs/docs/.vuepress/public/logo.png"
+    elif [ -f "$REPO_ROOT/src/main/resources/web/vendor/logo.png" ]; then
+        logo_png="$REPO_ROOT/src/main/resources/web/vendor/logo.png"
+    fi
+    local rounded_png="$contents/Resources/cordis.png"
+    if [ -n "$logo_png" ]; then
+        local icon_maker="$contents/MacOS/Cordis"
+        local temp_maker=""
+        if [ "$TARGET_ARCH" != "$HOST_ARCH" ]; then
+            temp_maker=$(mktemp)
+            if clang -O2 -fobjc-arc -fno-modules -framework Cocoa -framework WebKit \
+                "$objc_src" -o "$temp_maker" >/dev/null 2>&1
+            then
+                icon_maker="$temp_maker"
+            else
+                rm -f "$temp_maker"
+                temp_maker=""
+            fi
+        fi
+        if ! "$icon_maker" --make-icon "$logo_png" "$rounded_png" >/dev/null 2>&1; then
+            cp "$logo_png" "$rounded_png"
+        fi
+        if [ -n "$temp_maker" ]; then
+            rm -f "$temp_maker"
+        fi
+    fi
+    if [ -f "$rounded_png" ] && command -v sips >/dev/null 2>&1 && command -v iconutil >/dev/null 2>&1; then
+        local icon_tmp iconset
+        icon_tmp=$(mktemp -d)
+        iconset="$icon_tmp/cordis.iconset"
+        mkdir -p "$iconset"
+        sips -z 16 16     "$rounded_png" --out "$iconset/icon_16x16.png" >/dev/null 2>&1
+        sips -z 32 32     "$rounded_png" --out "$iconset/icon_16x16@2x.png" >/dev/null 2>&1
+        sips -z 32 32     "$rounded_png" --out "$iconset/icon_32x32.png" >/dev/null 2>&1
+        sips -z 64 64     "$rounded_png" --out "$iconset/icon_32x32@2x.png" >/dev/null 2>&1
+        sips -z 128 128   "$rounded_png" --out "$iconset/icon_128x128.png" >/dev/null 2>&1
+        sips -z 256 256   "$rounded_png" --out "$iconset/icon_128x128@2x.png" >/dev/null 2>&1
+        sips -z 256 256   "$rounded_png" --out "$iconset/icon_256x256.png" >/dev/null 2>&1
+        sips -z 512 512   "$rounded_png" --out "$iconset/icon_256x256@2x.png" >/dev/null 2>&1
+        sips -z 512 512   "$rounded_png" --out "$iconset/icon_512x512.png" >/dev/null 2>&1
+        sips -z 1024 1024 "$rounded_png" --out "$iconset/icon_512x512@2x.png" >/dev/null 2>&1
+        iconutil -c icns "$iconset" -o "$contents/Resources/cordis.icns" >/dev/null 2>&1 || true
+        rm -rf "$icon_tmp"
+    fi
+
+    cat > "$contents/Info.plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key>
+    <string>Cordis</string>
+    <key>CFBundleDisplayName</key>
+    <string>Cordis Agent</string>
+    <key>CFBundleIdentifier</key>
+    <string>io.github.yangziwen.cordis-java</string>
+    <key>CFBundleVersion</key>
+    <string>${VERSION}</string>
+    <key>CFBundleShortVersionString</key>
+    <string>${VERSION}</string>
+    <key>CFBundleExecutable</key>
+    <string>Cordis</string>
+    <key>CFBundleIconFile</key>
+    <string>cordis.icns</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>11.0</string>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+    <key>NSAppTransportSecurity</key>
+    <dict>
+        <key>NSAllowsLocalNetworking</key>
+        <true/>
+    </dict>
+</dict>
+</plist>
+EOF
+
+    if command -v codesign >/dev/null 2>&1; then
+        codesign --force --deep --sign - "$app_dir" >/dev/null 2>&1 || true
+    fi
+}
+
 if [ "$TARGET_OS" = "windows" ]; then
     write_windows_launcher
 else
     write_posix_launcher
+    if [ "$TARGET_OS" = "macos" ]; then
+        build_macos_app
+    fi
 fi
 
 # ---------- 8. 生成示例配置与使用说明 ----------
@@ -1168,7 +1305,8 @@ cordis-java ${VERSION} (${TARGET_ID}) 免安装绿色包
    # export CORDIS_JAVA_BASE_URL=https://api.deepseek.com
    # export CORDIS_JAVA_MODEL=deepseek-flash
 
-   # 方式 A：无地址栏独立桌面窗口（自动调用本机 Chrome/Edge --app 模式，退出窗口自动停服）
+   # 方式 A：独立桌面窗口（macOS 自动使用内置原生 Cordis.app，带自定义 Dock 图标、点红×即停服；
+   #         Linux 或显式设 CORDIS_APP_BROWSER 时走 Chrome/Edge --app 模式）
    ./bin/cordis app --port 8787 --root ~/agent-ws --enable-cdp --allow-host '*'
 
    # 方式 B：仅启动后台服务，手动在浏览器打开 http://127.0.0.1:8787/

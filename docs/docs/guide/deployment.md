@@ -146,7 +146,10 @@ $env:CORDIS_JAVA_APP_ID = "<你的 API Key>"
 # 将 cordis.config.example 复制为 cordis.config 后可直接 .\bin\cordis.bat app
 ```
 
-- **独立桌面窗选项（`cordis app`）**：支持所有 `server` 参数与 `cordis.config`（含 `--port 0` 自动分配空闲端口），会话状态持久化在 `~/.cordis/app-profile`；可用环境变量 `CORDIS_APP_BROWSER`（指定浏览器）、`CORDIS_APP_SIZE`（默认 `1280,820`）、`CORDIS_APP_PROFILE` 覆盖；若未检测到 Chromium 系浏览器会自动降级用系统默认浏览器打开。
+- **独立桌面窗选项（`cordis app`）**：支持所有 `server` 参数与 `cordis.config`（含 `--port 0` 自动分配空闲端口）：
+  - **macOS**：打包时自动编译极简原生 `Cordis.app`（约 100 KB，基于系统内置 `WKWebView` + 自定义 Cordis Dock 图标，无需 Chrome，点左上角红 `×` 立即同步停服）；如想强制改用 Chrome `--app` 模式，可设 `CORDIS_APP_BROWSER`；
+  - **Windows / Linux**：自动探测本机 Edge / Chrome / Chromium 以 `--app` 无地址栏模式启动（会话持久化在 `~/.cordis/app-profile`），未检测到时降级用系统默认浏览器打开；
+  - 可用环境变量：`CORDIS_APP_BROWSER`（指定浏览器）、`CORDIS_APP_SIZE`（默认 `1280,820`）、`CORDIS_APP_PROFILE`（仅 Chrome/Edge 模式）。
 - **全局命令**：macOS / Linux 支持软链调用，如 `ln -s "$(pwd)/bin/cordis" /usr/local/bin/cordis`，之后在任意目录直接执行 `cordis app` / `cordis server` / `cordis cli`。
 - **与直接 `java -jar` 的区别**：`bin/cordis` / `bin/cordis.bat` 始终使用随包附带的 `runtime/bin/java`，并通过 `-Dcordis.home` 让 `AgentServer` 优先读取安装包根目录的 `cordis.config`，无需目标机器装 Java 或 node；`--enable-cdp` 直接复用本机 Chrome / Chromium / Edge 或连接 `--cdp-remote`。
 - **跨平台环境准备**：在 macOS 上打 `mac-intel` 可直接复用本机 x86_64 Mac JDK（SDKMAN 将 `~/.sdkman/etc/config` 中的 `sdkman_rosetta2_compatible=true` 后可拉取）；打 `windows` / `linux` 需准备一份与本机 `jlink` 同版本的目标平台 JDK（含 `jmods/`）放到 `~/.cordis/jdks/<target>` 或经 `--target-jdk` 传入——若本机缺少对应环境，直接运行 `--target <平台>` 脚本会自动打印可复制的下载与准备命令。

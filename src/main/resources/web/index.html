@@ -54,12 +54,19 @@
   .session:hover { border-color: var(--line); background: var(--bg); }
   .session.on { background: var(--accent-weak); border-color: var(--accent); }
   .s-main {
-    display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0;
+    display: flex; flex-direction: column; align-items: stretch; gap: 2px;
+    flex: 1 1 0; width: 0; min-width: 0; overflow: hidden;
     padding: 4px 0; text-align: left; border: none; background: none;
   }
   .s-main:hover:not(:disabled) { border: none; color: var(--fg); }
-  .s-title { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .s-meta { font-size: 11px; color: var(--dim); }
+  .s-title {
+    display: block; width: 100%; font-size: 13px;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .s-meta {
+    display: block; width: 100%; font-size: 11px; color: var(--dim);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
   .s-running { color: var(--accent); font-weight: 600; }
   /* 删除按钮：平时隐形，悬停或键盘聚焦时才现形，列表不拥挤 */
   .s-del {

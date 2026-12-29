@@ -33,7 +33,7 @@
 mvn package -DskipTests
 
 # 凭证仅从环境变量读取（OpenAI 兼容，默认网关 https://api.deepseek.com / 模型 deepseek-flash）
-export CORDIS_JAVA_APP_ID=<你的 API Key>
+export CORDIS_JAVA_API_KEY=<你的 API Key>
 
 # 启动服务（默认只读、不出网、不启用浏览器、不执行命令；按需显式放开）
 java -jar target/cordis-java.jar server --port 8787 --root ~/agent-ws --enable-http --enable-cdp --allow-host '*'
@@ -54,7 +54,7 @@ java -jar target/cordis-java.jar cli
 docker build -t cordis-java:cdp-bundled .
 
 docker run --rm -p 8787:8787 \
-  -e CORDIS_JAVA_APP_ID=<api-key> \
+  -e CORDIS_JAVA_API_KEY=<api-key> \
   -v "$PWD/agent-ws:/data" \
   -v "$PWD/cordis-state:/home/cordis/.cordis" \
   cordis-java:cdp-bundled

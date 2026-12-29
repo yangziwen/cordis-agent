@@ -167,7 +167,7 @@ readTimeout(stream ? 0 : 300, TimeUnit.SECONDS)
 java -cp target/cordis-java.jar cordis.demo.AgentDemo
 java -cp target/cordis-java.jar cordis.demo.AgentServerDemo
 
-# 联调真实网关（需先导出 CORDIS_JAVA_APP_ID）
+# 联调真实网关（需先导出 CORDIS_JAVA_API_KEY）
 java -cp target/cordis-java.jar cordis.demo.OpenAiAgentDemo
 ```
 

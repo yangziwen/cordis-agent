@@ -261,7 +261,7 @@ public void shutdown() {
 java -cp target/cordis-java.jar cordis.demo.AgentServerDemo
 
 # 或直接启动服务并用浏览器打开 http://127.0.0.1:8787/
-export CORDIS_JAVA_APP_ID=<你的 API Key>
+export CORDIS_JAVA_API_KEY=<你的 API Key>
 java -jar target/cordis-java.jar server --port 8787 --root ~/agent-ws
 ```
 

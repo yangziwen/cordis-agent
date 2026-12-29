@@ -1226,7 +1226,7 @@ public final class AgentServerDemo {
                 return LlmReply.toolCall("call_sleep", "sleep", "{\"ms\":400}");
             }
             String answer = "（离线模式）我收到了：" + message
-                    + "。设置 " + AgentServer.ENV_APP_ID + " / " + AgentServer.ENV_BASE_URL
+                    + "。设置 " + AgentServer.ENV_API_KEY + " / " + AgentServer.ENV_BASE_URL
                     + " 后可接入真实模型。";
             emitChunks(answer, onDelta);
             return LlmReply.answer(answer);

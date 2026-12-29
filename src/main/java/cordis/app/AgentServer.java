@@ -51,7 +51,7 @@ import cordis.util.Maps;
  * 工作区与控制台接口。配套控制台客户端见 {@link AgentCli}，配置见 {@link ServerConfig}。
  *
  * <pre>
- *   export CORDIS_JAVA_APP_ID=xxx
+ *   export CORDIS_JAVA_API_KEY=xxx
  *   java -jar target/cordis-java.jar server --port 9000 --root ~/agent-ws --allow-write
  *
  *   # 另一个终端
@@ -83,7 +83,7 @@ public final class AgentServer implements AutoCloseable {
 
     public static final String DEFAULT_MODEL = "deepseek-flash";
 
-    public static final String ENV_APP_ID = "CORDIS_JAVA_APP_ID";
+    public static final String ENV_API_KEY = "CORDIS_JAVA_API_KEY";
 
     public static final String ENV_BASE_URL = "CORDIS_JAVA_BASE_URL";
 
@@ -191,7 +191,7 @@ public final class AgentServer implements AutoCloseable {
             ctx = Context.root();
             ownsLlm = config.llm() == null;
             if (ownsLlm) {
-                managedLlm = new ReloadableLlmClient(config.baseUrl(), config.appId(),
+                managedLlm = new ReloadableLlmClient(config.baseUrl(), config.apiKey(),
                         config.model(), config.maxTokens());
                 llm = managedLlm;
             } else {

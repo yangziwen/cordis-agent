@@ -18,7 +18,7 @@ import cordis.core.Disposable;
  * <p>核心约束：
  * <ul>
  *   <li>API Key <b>仅保存在当前 JVM 进程内存中</b>，不写文件、不落库、不打日志、不回显；</li>
- *   <li>启动时若未提供 {@code CORDIS_JAVA_APP_ID}，服务照常启动但处于未就绪态
+ *   <li>启动时若未提供 {@code CORDIS_JAVA_API_KEY}，服务照常启动但处于未就绪态
  *       （{@link #isReady()} 为 {@code false}），前端弹出不可关闭遮罩要求录入；</li>
  *   <li>每次更新通过 {@link OpenAiLlmClient#verify()} 实测（{@code max_tokens=1}）通过后
  *       才原子切换，失败时完全保留原状态；</li>

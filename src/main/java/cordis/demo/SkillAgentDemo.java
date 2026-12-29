@@ -45,7 +45,7 @@ import cordis.util.Maps;
  *       认出 release-notes 技能并加载。</li>
  * </ol>
  *
- * <p>section 3 需要 {@code CORDIS_JAVA_APP_ID} 和 {@code CORDIS_JAVA_BASE_URL}（同
+ * <p>section 3 需要 {@code CORDIS_JAVA_API_KEY} 和 {@code CORDIS_JAVA_BASE_URL}（同
  * OpenAiAgentDemo），没设置就跳过；前两个 section 永远执行，可进回归。
  *
  * <p>skill 正文规模的真实数据（本机 48 个 SKILL.md 实测）：最小 1.7KB、
@@ -96,14 +96,14 @@ public final class SkillAgentDemo {
             System.exit(1);
         }
 
-        String appId = env("CORDIS_JAVA_APP_ID", null);
+        String apiKey = env("CORDIS_JAVA_API_KEY", null);
         String baseUrl = env("CORDIS_JAVA_BASE_URL", DEFAULT_BASE_URL);
-        if (appId == null) {
-            System.out.println("跳过模型部分：缺少 CORDIS_JAVA_APP_ID"
+        if (apiKey == null) {
+            System.out.println("跳过模型部分：缺少 CORDIS_JAVA_API_KEY"
                     + "（离线断言已全部通过）");
             return;
         }
-        sectionModel(appId, baseUrl, env("CORDIS_JAVA_MODEL", DEFAULT_MODEL));
+        sectionModel(apiKey, baseUrl, env("CORDIS_JAVA_MODEL", DEFAULT_MODEL));
     }
 
     // ---------- 1. 能力层：扫描 / 清单 / 窗口 ----------
@@ -294,7 +294,7 @@ public final class SkillAgentDemo {
 
     // ---------- 3. 真实模型：自己从清单里认出技能 ----------
 
-    private static void sectionModel(String appId, String baseUrl, String model)
+    private static void sectionModel(String apiKey, String baseUrl, String model)
             throws Exception {
         System.out.println("== 3. 真实模型：自己认出 release-notes 技能并加载 ==");
         System.out.println("   model: " + model);
@@ -305,7 +305,7 @@ public final class SkillAgentDemo {
             System.out.println("   [tool] " + a[0] + " -> " + brief(String.valueOf(a[1]), 90));
             return null;
         });
-        OpenAiLlmClient llm = new OpenAiLlmClient(baseUrl, appId, model, true, 0);
+        OpenAiLlmClient llm = new OpenAiLlmClient(baseUrl, apiKey, model, true, 0);
         List<Fiber> fibers = new ArrayList<>();
         try {
             Path skillsDir = root.resolve("skills");

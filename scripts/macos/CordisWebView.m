@@ -455,7 +455,7 @@ static NSDictionary<NSString *, NSString *> *buildServerEnvironment(void) {
                 NSString *trimmed = [logText stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
                 NSString *hint = trimmed.length > 0
                     ? trimmed
-                    : [NSString stringWithFormat:@"AgentServer 启动失败（退出码 %d）。请检查环境变量 CORDIS_JAVA_APP_ID 或 cordis.config。", finished.terminationStatus];
+                    : [NSString stringWithFormat:@"AgentServer 启动失败（退出码 %d）。请检查环境变量 CORDIS_JAVA_API_KEY 或 cordis.config。", finished.terminationStatus];
                 [weakSelf showErrorAndQuitWithTitle:@"Cordis Agent 启动失败" detail:hint];
             });
         }

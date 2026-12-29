@@ -21,7 +21,7 @@ mvn package -DskipTests
 ### 本地直接启动
 
 ```bash
-export CORDIS_JAVA_APP_ID=<你的 API Key>               # 必填（作为 Bearer Token 发送）
+export CORDIS_JAVA_API_KEY=<你的 API Key>               # 必填（作为 Bearer Token 发送）
 export CORDIS_JAVA_BASE_URL=https://api.deepseek.com    # 可选，默认 https://api.deepseek.com
 export CORDIS_JAVA_MODEL=deepseek-flash                 # 可选，默认 deepseek-flash
 export CORDIS_JAVA_MAX_TOKENS=8192                      # 可选，单次输出上限；不设则由网关决定
@@ -63,17 +63,17 @@ docker build --target cdp-remote -t cordis-java:cdp-remote .
 #          --exec-approve --allow-exec python3 --allow-write
 # 注意：该默认参数放行了全域名/HTTP/写入/python3（需人审）并指定了 --model deepseek-flash
 docker run --rm -p 8787:8787 \
-  -e CORDIS_JAVA_APP_ID=<api-key> -e CORDIS_JAVA_BASE_URL=https://api.deepseek.com \
+  -e CORDIS_JAVA_API_KEY=<api-key> -e CORDIS_JAVA_BASE_URL=https://api.deepseek.com \
   -v "$PWD/agent-ws:/data" cordis-java:cdp-bundled
 
 # 生产或收紧权限/更换模型时，在镜像名后完整追加参数（会覆盖默认参数分支）
-docker run --rm -p 8787:8787 -e CORDIS_JAVA_APP_ID=... -e CORDIS_JAVA_BASE_URL=... \
+docker run --rm -p 8787:8787 -e CORDIS_JAVA_API_KEY=... -e CORDIS_JAVA_BASE_URL=... \
   -v "$PWD/agent-ws:/data" cordis-java:cdp-bundled \
     server --port 8787 --root /data --bind 0.0.0.0 --enable-cdp --allow-host '*.example.com' --enable-http
 
 # 外置浏览器版：无额外参数时自动追加 --cdp-remote ${CORDIS_JAVA_CDP_REMOTE:-http://browser:9222}
 docker run --rm -p 8787:8787 --network cordis \
-  -e CORDIS_JAVA_APP_ID=... -e CORDIS_JAVA_BASE_URL=... \
+  -e CORDIS_JAVA_API_KEY=... -e CORDIS_JAVA_BASE_URL=... \
   -e CORDIS_JAVA_CDP_REMOTE=http://browser:9222 \
   -v "$PWD/agent-ws:/data" cordis-java:cdp-remote
 ```
@@ -114,8 +114,8 @@ docker run --rm -p 8787:8787 --network cordis \
 tar -xzf cordis-java-<version>-<os>-<arch>.tar.gz
 cd cordis-java-<version>-<os>-<arch>
 
-# 1. 设置凭证（CORDIS_JAVA_APP_ID 必填；base-url 与 model 已有默认值，按需覆盖）
-export CORDIS_JAVA_APP_ID=<你的 API Key>
+# 1. 设置凭证（CORDIS_JAVA_API_KEY 必填；base-url 与 model 已有默认值，按需覆盖）
+export CORDIS_JAVA_API_KEY=<你的 API Key>
 # export CORDIS_JAVA_BASE_URL=https://api.deepseek.com   # 可选，默认值
 # export CORDIS_JAVA_MODEL=deepseek-flash                # 可选，默认值
 
@@ -138,7 +138,7 @@ cp cordis.config.example cordis.config   # 按需修改
 Windows 解压 `.zip` 后使用 PowerShell 启动：
 
 ```powershell
-$env:CORDIS_JAVA_APP_ID = "<你的 API Key>"
+$env:CORDIS_JAVA_API_KEY = "<你的 API Key>"
 # 独立桌面窗口（自动调本机 Edge/Chrome --app 模式，关窗自动停服）：
 .\bin\cordis.bat app --enable-cdp --allow-host '*' --allow-write --enable-http
 # 或仅启动后台服务：

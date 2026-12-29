@@ -59,7 +59,7 @@ final class ConfigParser {
 
         ServerConfig config = new ServerConfig();
         config.configFile(resolvedConfig);
-        config.appId(env(AgentServer.ENV_APP_ID, null));
+        config.apiKey(env(AgentServer.ENV_API_KEY, null));
         config.baseUrl(env(AgentServer.ENV_BASE_URL, AgentServer.DEFAULT_BASE_URL));
         config.model(env(AgentServer.ENV_MODEL, AgentServer.DEFAULT_MODEL));
         String envMemory = env(AgentServer.ENV_MEMORY, null);

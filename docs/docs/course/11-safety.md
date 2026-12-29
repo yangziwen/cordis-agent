@@ -155,7 +155,7 @@ sequenceDiagram
 | 程序白名单 | 仅允许 `--allow-exec <prog>`（不接受 `*`） | 随便调 `rm` / `curl` / `ssh` |
 | 禁内联代码 | 默认 `scriptsOnly`，拦截 `-c` / `-e` / `--eval` | 模型把代码藏在命令行里，人审时看不见 |
 | 工作区脚本沙箱 | `cwd` 与脚本路径必须落在工作区内且为已存在普通文件 | 跑系统脚本或越界读取；先写盘再执行，脚本本身可读、可 diff |
-| 环境变量清洗 | 清空默认继承，只回填 `PATH`/`HOME`/`LANG` 等安全白名单 | 一句 `env` 顺手读走 `CORDIS_JAVA_APP_ID` 和网关地址 |
+| 环境变量清洗 | 清空默认继承，只回填 `PATH`/`HOME`/`LANG` 等安全白名单 | 一句 `env` 顺手读走 `CORDIS_JAVA_API_KEY` 和网关地址 |
 | 递归杀进程树 | 超时先 TERM 再 KILL，按 `ppid` **从叶子到根**清理 | 只杀父进程时，孙进程被 init 接管继续写文件 |
 | 异步人审板 | 开启 `--exec-approve` 后先挂在 `/approvals` 等人确认（120s 超时自动拒） | 同一句 `python3 run.py` 昨天无害、今天可能换了脚本内容 |
 

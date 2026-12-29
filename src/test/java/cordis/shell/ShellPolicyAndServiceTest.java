@@ -56,7 +56,7 @@ public class ShellPolicyAndServiceTest {
     public void shellServiceSandboxInlineBlockAndTimeout() throws Exception {
         Path ws = tmp.newFolder("shell-ws").toPath();
         Files.write(ws.resolve("ok.sh"),
-                "echo hello:$1\necho appid=$CORDIS_JAVA_APP_ID\n".getBytes(StandardCharsets.UTF_8));
+                "echo hello:$1\necho apikey=$CORDIS_JAVA_API_KEY\n".getBytes(StandardCharsets.UTF_8));
         Files.write(ws.resolve("slow.sh"),
                 "sleep 5\n".getBytes(StandardCharsets.UTF_8));
 
@@ -73,7 +73,7 @@ public class ShellPolicyAndServiceTest {
         assertTrue(ok.stdout.contains("hello:a;echo injected"));
         assertFalse(ok.stdout.contains("\ninjected"));
         // 敏感环境变量未透传
-        assertTrue(ok.stdout.contains("appid=\n"));
+        assertTrue(ok.stdout.contains("apikey=\n"));
 
         // 2) 白名单外程序被拒
         try {

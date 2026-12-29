@@ -34,7 +34,7 @@ import cordis.util.Maps;
  * 工具调用聚合 → 本地工具真的被调用。
  *
  * <pre>
- *   CORDIS_JAVA_APP_ID=xxx CORDIS_JAVA_BASE_URL=https://api.deepseek.com \
+ *   CORDIS_JAVA_API_KEY=xxx CORDIS_JAVA_BASE_URL=https://api.deepseek.com \
  *   CORDIS_JAVA_MODEL=deepseek-flash \
  *     java -cp target/classes:$(cat /tmp/cp.txt) cordis.demo.OpenAiAgentDemo
  * </pre>
@@ -50,7 +50,7 @@ import cordis.util.Maps;
  *       正确性证明。</li>
  * </ol>
  *
- * <p>AppId 从环境变量读，不入库、不落盘：它是计费凭证，等同于密码。
+ * <p>API Key 从环境变量读，不入库、不落盘：它是计费凭证，等同于密码。
  */
 public final class OpenAiAgentDemo {
 
@@ -68,10 +68,10 @@ public final class OpenAiAgentDemo {
     }
 
     public static void main(String[] args) throws Exception {
-        final String appId = env("CORDIS_JAVA_APP_ID", null);
-        if (appId == null) {
-            System.out.println("缺少环境变量 CORDIS_JAVA_APP_ID（Friday 个人租户 AppId）");
-            System.out.println("  CORDIS_JAVA_APP_ID=xxx java -cp ... cordis.demo.OpenAiAgentDemo");
+        final String apiKey = env("CORDIS_JAVA_API_KEY", null);
+        if (apiKey == null) {
+            System.out.println("缺少环境变量 CORDIS_JAVA_API_KEY（模型 API Key）");
+            System.out.println("  CORDIS_JAVA_API_KEY=xxx java -cp ... cordis.demo.OpenAiAgentDemo");
             return;
         }
         final String baseUrl = env("CORDIS_JAVA_BASE_URL", DEFAULT_BASE_URL);
@@ -87,9 +87,9 @@ public final class OpenAiAgentDemo {
         // 流式客户端给 agent 用；非流式那个只用于对拍。
         // system 不再属于 wire 层：作为 AgentPlugin 的配置下发（见下方 use）
         final OpenAiLlmClient streaming =
-                new OpenAiLlmClient(baseUrl, appId, model, true, 0);
+                new OpenAiLlmClient(baseUrl, apiKey, model, true, 0);
         final OpenAiLlmClient whole =
-                new OpenAiLlmClient(baseUrl, appId, model, false, 0);
+                new OpenAiLlmClient(baseUrl, apiKey, model, false, 0);
 
         Context root = Context.root();
         final Disposable stepHook = root.on(AgentService.EVT_STEP, a -> {

@@ -1585,7 +1585,7 @@ cordis-java ${VERSION} (${TARGET_ID}) 免安装绿色包
 1. 设置 API Key 并启动（独立桌面窗 / 服务端）
 
    PowerShell：
-     \$env:CORDIS_JAVA_APP_ID = "<你的 API Key>"
+     \$env:CORDIS_JAVA_API_KEY = "<你的 API Key>"
      # 以下两项可选（默认 https://api.deepseek.com 与 deepseek-flash）：
      # \$env:CORDIS_JAVA_BASE_URL = "https://api.deepseek.com"
      # \$env:CORDIS_JAVA_MODEL = "deepseek-flash"
@@ -1597,7 +1597,7 @@ cordis-java ${VERSION} (${TARGET_ID}) 免安装绿色包
      .\bin\cordis.bat server --enable-cdp --allow-host '*' --allow-write --enable-http
 
    CMD：
-     set CORDIS_JAVA_APP_ID=<你的 API Key>
+     set CORDIS_JAVA_API_KEY=<你的 API Key>
      bin\cordis.bat app --enable-cdp --allow-host "*" --allow-write --enable-http
 
 2. 启动命令行客户端
@@ -1618,7 +1618,7 @@ cordis-java ${VERSION} (${TARGET_ID}) 免安装绿色包
 本包已内置裁剪后的 Java 运行时（runtime/），无需在目标机器上安装 Java。
 
 1. 快速启动（独立桌面窗 / 服务端）
-   export CORDIS_JAVA_APP_ID=<你的 API Key>
+   export CORDIS_JAVA_API_KEY=<你的 API Key>
    # 以下两项可选（默认 https://api.deepseek.com 与 deepseek-flash）：
    # export CORDIS_JAVA_BASE_URL=https://api.deepseek.com
    # export CORDIS_JAVA_MODEL=deepseek-flash

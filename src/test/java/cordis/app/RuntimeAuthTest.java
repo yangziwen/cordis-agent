@@ -100,7 +100,7 @@ public class RuntimeAuthTest {
                 .memory(root.resolve("test.db"))
                 .baseUrl(gatewayUrl)
                 .model("deepseek-flash")
-                .appId(null)).start();
+                .apiKey(null)).start();
 
         try {
             String base = "http://" + AgentServer.DEFAULT_HOST + ":" + server.port();

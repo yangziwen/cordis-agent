@@ -17,7 +17,7 @@ import cordis.shell.CommandPolicy;
 import cordis.shell.ShellService;
 
 /**
- * {@link AgentServer} 的服务配置。除 {@code appId} 需显式提供外，其余字段均有可用默认值，
+ * {@link AgentServer} 的服务配置。除 {@code apiKey} 需显式提供（或在页面弹窗录入）外，其余字段均有可用默认值，
  * 支持链式设置。
  *
  * <p>命令行入口用 {@link #parse(String[])} 组装（同时自动合并 {@code cordis.config}）；
@@ -35,7 +35,7 @@ public final class ServerConfig {
 
     private Path skillsDir;
 
-    private String appId;
+    private String apiKey;
 
     private String baseUrl = AgentServer.DEFAULT_BASE_URL;
 
@@ -135,8 +135,8 @@ public final class ServerConfig {
         return this;
     }
 
-    public ServerConfig appId(String appId) {
-        this.appId = appId;
+    public ServerConfig apiKey(String apiKey) {
+        this.apiKey = apiKey;
         return this;
     }
 
@@ -320,8 +320,8 @@ public final class ServerConfig {
         return skillsDir;
     }
 
-    public String appId() {
-        return appId;
+    public String apiKey() {
+        return apiKey;
     }
 
     public String baseUrl() {

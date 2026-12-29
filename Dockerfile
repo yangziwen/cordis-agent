@@ -12,7 +12,7 @@
 #
 # ---------- cdp-bundled 运行示例（默认参数已内置） ----------
 #   docker run --rm -p 8787:8787 \
-#     -e CORDIS_JAVA_APP_ID=<api-key> \
+#     -e CORDIS_JAVA_API_KEY=<api-key> \
 #     -e CORDIS_JAVA_BASE_URL=https://api.deepseek.com \
 #     -v "$PWD/agent-ws:/data" cordis-java:cdp-bundled
 #
@@ -22,7 +22,7 @@
 #            --exec-approve --allow-exec python3 --allow-write
 #   注意：默认放行全域名/HTTP/写入/python3（需人审）并指定了 --model deepseek-flash。
 #   要收紧权限、关闭工具或切换模型，在镜像名后完整追加参数（会覆盖默认参数分支）：
-#   docker run --rm -p 8787:8787 -e CORDIS_JAVA_APP_ID=... -e CORDIS_JAVA_BASE_URL=... \
+#   docker run --rm -p 8787:8787 -e CORDIS_JAVA_API_KEY=... -e CORDIS_JAVA_BASE_URL=... \
 #     -v "$PWD/agent-ws:/data" cordis-java:cdp-bundled \
 #       server --port 8787 --root /data --bind 0.0.0.0 \
 #       --enable-cdp --allow-host '*.example.com' --enable-http
@@ -35,7 +35,7 @@
 #       --no-sandbox --disable-dev-shm-usage about:blank
 #
 #   docker run --rm -p 8787:8787 --network cordis \
-#     -e CORDIS_JAVA_APP_ID=<api-key> -e CORDIS_JAVA_BASE_URL=https://api.deepseek.com \
+#     -e CORDIS_JAVA_API_KEY=<api-key> -e CORDIS_JAVA_BASE_URL=https://api.deepseek.com \
 #     -e CORDIS_JAVA_CDP_REMOTE=http://browser:9222 \
 #     -v "$PWD/agent-ws:/data" cordis-java:cdp-remote
 #

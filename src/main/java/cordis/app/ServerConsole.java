@@ -33,7 +33,7 @@ final class ServerConsole {
                         : "（SQLite；问答主干跨重启可续接，工具过程只存档不重发）"));
         System.out.println("[agent-server] model: " + server.activeModelName());
         if (!server.isAuthReady()) {
-            System.out.println("[agent-server] auth: 待录入（未设置 " + AgentServer.ENV_APP_ID
+            System.out.println("[agent-server] auth: 待录入（未设置 " + AgentServer.ENV_API_KEY
                     + "，请在网页控制台弹窗录入 API Key；仅存进程内存，不落盘）");
             if (!isLoopback(config.host())) {
                 System.out.println("[agent-server] ⚠ 绑定了非回环地址 " + config.host()
@@ -190,7 +190,7 @@ final class ServerConsole {
                 + AgentServer.DEFAULT_CONFIG_FILE + "）");
         System.out.println("  --help            显示本帮助");
         System.out.println();
-        System.out.println("凭证只从环境变量读：" + AgentServer.ENV_APP_ID + " / "
+        System.out.println("凭证只从环境变量读：" + AgentServer.ENV_API_KEY + " / "
                 + AgentServer.ENV_BASE_URL + " / " + AgentServer.ENV_MODEL + " / "
                 + AgentServer.ENV_MAX_TOKENS);
     }

@@ -60,7 +60,7 @@ import cordis.core.Service;
  *   <li><b>cwd 在工作区内</b>：绝对路径、{@code ../} 逃逸、符号链接逃逸都在
  *       这里被拒（与 {@code PathScope} 同一套两步校验）；</li>
  *   <li><b>环境变量清洗</b>：子进程只继承白名单里的变量。默认继承会泄漏
- *       {@code CORDIS_JAVA_APP_ID} 之类的密钥——模型一句 {@code env} 就能把
+ *       {@code CORDIS_JAVA_API_KEY} 之类的密钥——模型一句 {@code env} 就能把
  *       它们读到，然后随工具结果发给模型服务商；</li>
  *   <li><b>超时 + 进程树清理</b>：超时不是杀直接子进程就完事——{@code sh}
  *       拉起的 {@code python3} 会活下来继续写文件，所以按 ppid 递归找出后代，
@@ -97,7 +97,7 @@ public class ShellService extends Service {
     /**
      * 子进程环境变量白名单：只有这些会从父进程继承。
      *
-     * <p>刻意不含 {@code CORDIS_JAVA_*}（里面有网关地址与 appId）、不含任何
+     * <p>刻意不含 {@code CORDIS_JAVA_*}（里面有网关地址与 apiKey）、不含任何
      * 大小写变体的 {@code *_TOKEN / *_KEY / *_SECRET}——默认继承等于把密钥
      * 交给模型。需要额外变量时由装配方显式加名字，仍然只加"名字"不加值。
      */

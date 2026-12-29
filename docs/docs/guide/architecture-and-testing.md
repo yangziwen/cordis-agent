@@ -130,7 +130,7 @@ done
 | `AgentServerDemo` | 38 条端到端断言：`/health`、流式 `delta`、上下文压缩 5 态、记忆库隔离与防护 5 态、HTTP 6 态、三会话并发隔离、纯 CDP 浏览器 4 态、命令执行 5 态、人审 7 态 |
 | `HttpToolDemo` | 13 条断言：白名单、`*` 全开、重定向逐跳、截断、二进制、POST 回显、热插拔 |
 | `CdpBrowserToolDemo` | 17 条断言：纯 CDP open/ref 解析、type+click、真实 keydown、等待、弹窗自动处理、导航、截图、`file://` 与白名单拒绝、多页隔离 |
-| `OpenAiAgentDemo` | 真实模型（需 `CORDIS_JAVA_APP_ID`）：多步 loop、流式与非流式结果一致性校验 |
+| `OpenAiAgentDemo` | 真实模型（需 `CORDIS_JAVA_API_KEY`）：多步 loop、流式与非流式结果一致性校验 |
 
 ---
 

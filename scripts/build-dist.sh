@@ -705,6 +705,187 @@ case "$RUNTIME_MAJOR" in
         ;;
 esac
 
+PORT_MIN=8000
+PORT_MAX=9000
+
+is_port_free() {
+    local host="${1:-127.0.0.1}" port="$2"
+    if command -v python3 >/dev/null 2>&1; then
+        python3 - "$host" "$port" <<'PY' >/dev/null 2>&1
+import socket, sys
+host, port = sys.argv[1], int(sys.argv[2])
+if host in ("", "localhost"):
+    host = "127.0.0.1"
+family = socket.AF_INET6 if ":" in host else socket.AF_INET
+addr = host.strip("[]")
+s = socket.socket(family, socket.SOCK_STREAM)
+try:
+    s.bind((addr, port))
+except OSError:
+    sys.exit(1)
+finally:
+    s.close()
+PY
+        return $?
+    fi
+    if command -v perl >/dev/null 2>&1; then
+        perl -MSocket -e '
+            my ($host, $port) = @ARGV;
+            $host = "127.0.0.1" if !$host || $host eq "localhost";
+            my $ip = inet_aton($host) or exit 1;
+            socket(my $s, PF_INET, SOCK_STREAM, getprotobyname("tcp")) or exit 1;
+            my $ok = bind($s, sockaddr_in($port, $ip)) ? 1 : 0;
+            close($s);
+            exit($ok ? 0 : 1);
+        ' "$host" "$port" >/dev/null 2>&1
+        return $?
+    fi
+    if command -v nc >/dev/null 2>&1; then
+        ! nc -z "${host:-127.0.0.1}" "$port" >/dev/null 2>&1
+        return $?
+    fi
+    return 0
+}
+
+find_available_port() {
+    local host="${1:-127.0.0.1}" min="${2:-$PORT_MIN}" max="${3:-$PORT_MAX}"
+    if command -v python3 >/dev/null 2>&1; then
+        python3 - "$host" "$min" "$max" <<'PY'
+import socket, sys
+host, lo, hi = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
+if host in ("", "localhost"):
+    host = "127.0.0.1"
+family = socket.AF_INET6 if ":" in host else socket.AF_INET
+addr = host.strip("[]")
+for port in range(lo, hi + 1):
+    s = socket.socket(family, socket.SOCK_STREAM)
+    try:
+        s.bind((addr, port))
+        print(port)
+        sys.exit(0)
+    except OSError:
+        pass
+    finally:
+        s.close()
+sys.exit(1)
+PY
+        return $?
+    fi
+    if command -v perl >/dev/null 2>&1; then
+        perl -MSocket -e '
+            my ($host, $lo, $hi) = @ARGV;
+            $host = "127.0.0.1" if !$host || $host eq "localhost";
+            my $ip = inet_aton($host) or exit 1;
+            for my $p ($lo .. $hi) {
+                socket(my $s, PF_INET, SOCK_STREAM, getprotobyname("tcp")) or next;
+                if (bind($s, sockaddr_in($p, $ip))) {
+                    close($s);
+                    print "$p\n";
+                    exit 0;
+                }
+                close($s);
+            }
+            exit 1;
+        ' "$host" "$min" "$max"
+        return $?
+    fi
+    local p="$min"
+    while [ "$p" -le "$max" ]; do
+        if is_port_free "$host" "$p"; then
+            printf '%s\n' "$p"
+            return 0
+        fi
+        p=$((p + 1))
+    done
+    return 1
+}
+
+read_config_value() {
+    local file="$1" target_key="$2"
+    [ -f "$file" ] || return 0
+    awk -F= -v k="$target_key" '
+        NR == 1 { sub(/^\xef\xbb\xbf/, "") }
+        {
+            line = $0
+            sub(/^[ \t]+/, "", line)
+            sub(/[ \t\r]+$/, "", line)
+            if (line == "" || substr(line, 1, 1) == "#") next
+            eq = index(line, "=")
+            if (eq <= 1) next
+            key = substr(line, 1, eq - 1)
+            val = substr(line, eq + 1)
+            sub(/[ \t]+$/, "", key)
+            sub(/^[ \t]+/, "", val)
+            if (key == k) found = val
+        }
+        END { if (found != "") print found }
+    ' "$file"
+}
+
+resolve_auto_port_args() {
+    AUTO_PORT_ARGS=()
+    local has_port=0 no_config=0 cfg_file="" bind_host=""
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --help|-h) return 0 ;;
+            --port) has_port=1; shift ;;
+            --port=*) has_port=1 ;;
+            --bind) shift; [ $# -gt 0 ] && bind_host="$1" ;;
+            --bind=*) bind_host="${1#--bind=}" ;;
+            --no-config) no_config=1 ;;
+            --config|-c) shift; [ $# -gt 0 ] && cfg_file="$1" ;;
+            --config=*) cfg_file="${1#--config=}" ;;
+        esac
+        shift || true
+    done
+    [ "$has_port" -eq 0 ] || return 0
+
+    local resolved_cfg=""
+    if [ "$no_config" -eq 0 ]; then
+        if [ -n "$cfg_file" ]; then
+            resolved_cfg="$cfg_file"
+        elif [ -n "${CORDIS_CONFIG:-}" ]; then
+            resolved_cfg="$CORDIS_CONFIG"
+        elif [ -f "$DIST_HOME/cordis.config" ]; then
+            resolved_cfg="$DIST_HOME/cordis.config"
+        elif [ -f "./cordis.config" ]; then
+            resolved_cfg="./cordis.config"
+        fi
+    fi
+
+    local cfg_port=""
+    if [ -n "$resolved_cfg" ] && [ -f "$resolved_cfg" ]; then
+        cfg_port=$(read_config_value "$resolved_cfg" "port")
+        if [ -z "$bind_host" ]; then
+            bind_host=$(read_config_value "$resolved_cfg" "bind")
+        fi
+    fi
+    [ -n "$bind_host" ] || bind_host="127.0.0.1"
+
+    if [ -n "$cfg_port" ]; then
+        case "$cfg_port" in
+            0) return 0 ;;
+            *[!0-9]*) return 0 ;;
+            *)
+                if is_port_free "$bind_host" "$cfg_port"; then
+                    return 0
+                fi
+                ;;
+        esac
+    fi
+
+    local chosen=""
+    if ! chosen=$(find_available_port "$bind_host" "$PORT_MIN" "$PORT_MAX"); then
+        fail "在 ${PORT_MIN}-${PORT_MAX} 范围内未找到可用端口，请通过 --port 手动指定"
+    fi
+    if [ -n "$cfg_port" ]; then
+        note "配置端口 ${cfg_port} 已被占用，自动选用可用端口 ${chosen}"
+    else
+        note "自动选用可用端口 ${chosen}"
+    fi
+    AUTO_PORT_ARGS=(--port "$chosen")
+}
+
 find_app_browser() {
     if [ -n "${CORDIS_APP_BROWSER:-}" ]; then
         if [ -x "$CORDIS_APP_BROWSER" ]; then
@@ -792,8 +973,10 @@ HELP
     }
     trap cleanup_app EXIT INT TERM
 
+    resolve_auto_port_args "$@"
+
     "$JAVA_BIN" ${JVM_EXTRA[@]+"${JVM_EXTRA[@]}"} ${JAVA_OPTS:-} \
-        "-Dcordis.home=$DIST_HOME" -jar "$JAR" server "$@" >"$APP_LOG_FILE" 2>&1 &
+        "-Dcordis.home=$DIST_HOME" -jar "$JAR" server "$@" ${AUTO_PORT_ARGS[@]+"${AUTO_PORT_ARGS[@]}"} >"$APP_LOG_FILE" 2>&1 &
     APP_SERVER_PID=$!
 
     local url="" waited=0
@@ -874,6 +1057,13 @@ if [ "${1:-}" = "app" ]; then
     exit $?
 fi
 
+if [ "${1:-}" = "server" ]; then
+    shift
+    resolve_auto_port_args "$@"
+    exec "$JAVA_BIN" ${JVM_EXTRA[@]+"${JVM_EXTRA[@]}"} ${JAVA_OPTS:-} \
+        "-Dcordis.home=$DIST_HOME" -jar "$JAR" server "$@" ${AUTO_PORT_ARGS[@]+"${AUTO_PORT_ARGS[@]}"}
+fi
+
 exec "$JAVA_BIN" ${JVM_EXTRA[@]+"${JVM_EXTRA[@]}"} ${JAVA_OPTS:-} \
     "-Dcordis.home=$DIST_HOME" -jar "$JAR" "$@"
 EOF
@@ -910,8 +1100,19 @@ if not exist "%JAR%" (
 if /I "%~1"=="--version" goto :show_version
 if /I "%~1"=="-v" goto :show_version
 if /I "%~1"=="app" goto :run_app
+if /I "%~1"=="server" goto :run_server
 
 "%JAVA_BIN%" %JVM_EXTRA% %JAVA_OPTS% "-Dcordis.home=%DIST_HOME%" -jar "%JAR%" %*
+exit /b %ERRORLEVEL%
+
+:run_server
+set "AUTO_PORT="
+for /f "usebackq delims=" %%P in (`powershell -NoProfile -ExecutionPolicy Bypass -File "%DIST_HOME%\bin\cordis-app.ps1" -DistHome "%DIST_HOME%" -JavaBin "%JAVA_BIN%" -JarPath "%JAR%" -ProbePortOnly %*`) do set "AUTO_PORT=%%P"
+if defined AUTO_PORT (
+    "%JAVA_BIN%" %JVM_EXTRA% %JAVA_OPTS% "-Dcordis.home=%DIST_HOME%" -jar "%JAR%" %* --port %AUTO_PORT%
+) else (
+    "%JAVA_BIN%" %JVM_EXTRA% %JAVA_OPTS% "-Dcordis.home=%DIST_HOME%" -jar "%JAR%" %*
+)
 exit /b %ERRORLEVEL%
 
 :run_app
@@ -933,16 +1134,128 @@ param(
     [Parameter(Mandatory = $true)][string]$JavaBin,
     [Parameter(Mandatory = $true)][string]$JarPath,
     [string]$JvmExtra = "",
+    [switch]$ProbePortOnly,
     [Parameter(ValueFromRemainingArguments = $true)][string[]]$RawArgs
 )
 
 $ErrorActionPreference = "Stop"
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
-# RawArgs[0] 是来自 cordis.bat %* 的子命令名 "app"
+# RawArgs[0] 是来自 cordis.bat %* 的子命令名（"app" 或 "server"）
 $ServerArgs = @()
 if ($RawArgs -and $RawArgs.Count -gt 1) {
     $ServerArgs = $RawArgs[1..($RawArgs.Count - 1)]
+}
+
+function Test-TcpPortFree([string]$BindHost, [int]$Port) {
+    $ip = [System.Net.IPAddress]::Loopback
+    if ($BindHost -eq "0.0.0.0") {
+        $ip = [System.Net.IPAddress]::Any
+    } elseif ($BindHost -eq "::" -or $BindHost -eq "[::]") {
+        $ip = [System.Net.IPAddress]::IPv6Any
+    } elseif ($BindHost -and $BindHost -ne "localhost") {
+        $clean = $BindHost.Trim('[', ']')
+        $parsed = $null
+        if ([System.Net.IPAddress]::TryParse($clean, [ref]$parsed)) {
+            $ip = $parsed
+        }
+    }
+    $listener = $null
+    try {
+        $listener = New-Object System.Net.Sockets.TcpListener($ip, $Port)
+        $listener.ExclusiveAddressUse = $true
+        $listener.Start()
+        return $true
+    } catch {
+        return $false
+    } finally {
+        if ($listener) {
+            try { $listener.Stop() } catch {}
+        }
+    }
+}
+
+function Find-AvailablePort([string]$BindHost = "127.0.0.1", [int]$MinPort = 8000, [int]$MaxPort = 9000) {
+    for ($p = $MinPort; $p -le $MaxPort; $p++) {
+        if (Test-TcpPortFree $BindHost $p) {
+            return $p
+        }
+    }
+    throw "[cordis] 在 ${MinPort}-${MaxPort} 范围内未找到可用端口，请通过 --port 手动指定"
+}
+
+function Read-ConfigValue([string]$FilePath, [string]$Key) {
+    if (-not $FilePath -or -not (Test-Path -LiteralPath $FilePath)) { return "" }
+    $found = ""
+    foreach ($raw in [System.IO.File]::ReadAllLines($FilePath, [System.Text.Encoding]::UTF8)) {
+        $line = $raw.TrimStart([char]0xFEFF).Trim()
+        if (-not $line -or $line.StartsWith("#")) { continue }
+        $eq = $line.IndexOf('=')
+        if ($eq -le 0) { continue }
+        $k = $line.Substring(0, $eq).Trim()
+        $v = $line.Substring($eq + 1).Trim()
+        if ($k -eq $Key) { $found = $v }
+    }
+    return $found
+}
+
+function Resolve-AutoPort([string[]]$ArgsList) {
+    $hasPort = $false
+    $noConfig = $false
+    $cfgFile = ""
+    $bindHost = ""
+    for ($i = 0; $i -lt $ArgsList.Count; $i++) {
+        $a = $ArgsList[$i]
+        if ($a -eq "--help" -or $a -eq "-h") { return $null }
+        elseif ($a -eq "--port" -or $a.StartsWith("--port=")) { $hasPort = $true }
+        elseif ($a -eq "--no-config") { $noConfig = $true }
+        elseif ($a -eq "--bind" -and ($i + 1) -lt $ArgsList.Count) { $i++; $bindHost = $ArgsList[$i] }
+        elseif ($a.StartsWith("--bind=")) { $bindHost = $a.Substring(7) }
+        elseif (($a -eq "--config" -or $a -eq "-c") -and ($i + 1) -lt $ArgsList.Count) { $i++; $cfgFile = $ArgsList[$i] }
+        elseif ($a.StartsWith("--config=")) { $cfgFile = $a.Substring(9) }
+    }
+    if ($hasPort) { return $null }
+
+    $resolvedCfg = ""
+    if (-not $noConfig) {
+        if ($cfgFile) { $resolvedCfg = $cfgFile }
+        elseif ($env:CORDIS_CONFIG) { $resolvedCfg = $env:CORDIS_CONFIG }
+        elseif (Test-Path -LiteralPath (Join-Path $DistHome "cordis.config")) { $resolvedCfg = Join-Path $DistHome "cordis.config" }
+        elseif (Test-Path -LiteralPath ".\cordis.config") { $resolvedCfg = ".\cordis.config" }
+    }
+
+    $cfgPort = ""
+    if ($resolvedCfg) {
+        $cfgPort = Read-ConfigValue $resolvedCfg "port"
+        if (-not $bindHost) { $bindHost = Read-ConfigValue $resolvedCfg "bind" }
+    }
+    if (-not $bindHost) { $bindHost = "127.0.0.1" }
+
+    if ($cfgPort) {
+        if ($cfgPort -eq "0") { return $null }
+        $parsedPort = 0
+        if ([int]::TryParse($cfgPort, [ref]$parsedPort) -and $parsedPort -gt 0) {
+            if (Test-TcpPortFree $bindHost $parsedPort) { return $null }
+        } else {
+            return $null
+        }
+    }
+
+    $chosen = Find-AvailablePort $bindHost 8000 9000
+    if ($cfgPort) {
+        [Console]::Error.WriteLine("[cordis] 配置端口 $cfgPort 已被占用，自动选用可用端口 $chosen")
+    } else {
+        [Console]::Error.WriteLine("[cordis] 自动选用可用端口 $chosen")
+    }
+    return $chosen
+}
+
+if ($ProbePortOnly) {
+    $autoPort = Resolve-AutoPort $ServerArgs
+    if ($null -ne $autoPort) {
+        [Console]::Out.WriteLine($autoPort)
+    }
+    exit 0
 }
 
 if ($ServerArgs.Count -gt 0 -and ($ServerArgs[0] -eq "--help" -or $ServerArgs[0] -eq "-h")) {
@@ -989,6 +1302,11 @@ function Quote-Arg([string]$a) {
     if ($null -eq $a -or $a -eq "") { return '""' }
     if ($a -notmatch '[\s"]') { return $a }
     return '"' + ($a -replace '(\\*)"', '$1$1\"' -replace '(\\+)$', '$1$1') + '"'
+}
+
+$autoPort = Resolve-AutoPort $ServerArgs
+if ($null -ne $autoPort) {
+    $ServerArgs = @($ServerArgs) + @("--port", "$autoPort")
 }
 
 $jvmTokens = @()
@@ -1226,7 +1544,7 @@ cat > "$BUNDLE_DIR/cordis.config.example" <<'EOF'
 # 复制本文件为同目录下的 cordis.config 即可被启动脚本自动读取。
 # 命令行参数优先级高于本文件；临时忽略本文件可加 --no-config。
 
-port = 8787
+# port = 8787                    # 不设则由启动脚本自动在 8000-9000 之间探测可用端口
 bind = 127.0.0.1
 root = ./agent-workspace
 # memory = ~/.cordis/memory.db   # 不设则按工作区隔离在 ~/.cordis/workspaces/<目录>-<hash>/memory.db
@@ -1272,10 +1590,10 @@ cordis-java ${VERSION} (${TARGET_ID}) 免安装绿色包
      # \$env:CORDIS_JAVA_BASE_URL = "https://api.deepseek.com"
      # \$env:CORDIS_JAVA_MODEL = "deepseek-flash"
 
-     # 方式 A：无地址栏独立桌面窗口（自动调用本机 Edge/Chrome --app 模式，关窗自动停服）
+     # 方式 A：无地址栏独立桌面窗口（自动探测 8000-9000 可用端口，调本机 Edge/Chrome --app 模式，关窗自动停服）
      .\bin\cordis.bat app --enable-cdp --allow-host '*' --allow-write --enable-http
 
-     # 方式 B：仅启动后台服务，手动在浏览器打开 http://127.0.0.1:8787/
+     # 方式 B：仅启动后台服务（自动探测 8000-9000 可用端口，实际地址见控制台输出）
      .\bin\cordis.bat server --enable-cdp --allow-host '*' --allow-write --enable-http
 
    CMD：
@@ -1305,12 +1623,12 @@ cordis-java ${VERSION} (${TARGET_ID}) 免安装绿色包
    # export CORDIS_JAVA_BASE_URL=https://api.deepseek.com
    # export CORDIS_JAVA_MODEL=deepseek-flash
 
-   # 方式 A：独立桌面窗口（macOS 自动使用内置原生 Cordis.app，带自定义 Dock 图标、点红×即停服；
-   #         Linux 或显式设 CORDIS_APP_BROWSER 时走 Chrome/Edge --app 模式）
-   ./bin/cordis app --port 8787 --root ~/agent-ws --enable-cdp --allow-host '*'
+   # 方式 A：独立桌面窗口（自动探测 8000-9000 可用端口；macOS 自动使用内置原生 Cordis.app，
+   #         带自定义 Dock 图标、点红×即停服；Linux 或显式设 CORDIS_APP_BROWSER 时走 Chrome/Edge --app 模式）
+   ./bin/cordis app --root ~/agent-ws --enable-cdp --allow-host '*'
 
-   # 方式 B：仅启动后台服务，手动在浏览器打开 http://127.0.0.1:8787/
-   ./bin/cordis server --port 8787 --root ~/agent-ws --enable-cdp --allow-host '*'
+   # 方式 B：仅启动后台服务（自动探测 8000-9000 可用端口，实际地址见控制台输出）
+   ./bin/cordis server --root ~/agent-ws --enable-cdp --allow-host '*'
 
 2. 启动命令行客户端
    ./bin/cordis cli

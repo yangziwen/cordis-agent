@@ -119,11 +119,11 @@ export CORDIS_JAVA_APP_ID=<你的 API Key>
 # export CORDIS_JAVA_BASE_URL=https://api.deepseek.com   # 可选，默认值
 # export CORDIS_JAVA_MODEL=deepseek-flash                # 可选，默认值
 
-# 2. 启动：方式 A（推荐）—— 弹出无地址栏独立桌面窗口（自动调本机 Chrome/Edge --app 模式，退出窗口自动停服）
-./bin/cordis app --port 8787 --root ~/agent-ws --enable-cdp --allow-host '*'
+# 2. 启动：方式 A（推荐）—— 弹出无地址栏独立桌面窗口（自动探测 8000-9000 可用端口，退出窗口自动停服）
+./bin/cordis app --root ~/agent-ws --enable-cdp --allow-host '*'
 
-#    方式 B —— 仅启动后台服务，手动在浏览器打开 http://127.0.0.1:8787/
-./bin/cordis server --port 8787 --root ~/agent-ws --enable-cdp --allow-host '*'
+#    方式 B —— 仅启动后台服务（未指定 --port 时自动探测 8000-9000 可用端口，实际地址见控制台输出）
+./bin/cordis server --root ~/agent-ws --enable-cdp --allow-host '*'
 
 # 也可以把常用参数写进同目录 cordis.config，之后一句启动：
 cp cordis.config.example cordis.config   # 按需修改
@@ -146,7 +146,8 @@ $env:CORDIS_JAVA_APP_ID = "<你的 API Key>"
 # 将 cordis.config.example 复制为 cordis.config 后可直接 .\bin\cordis.bat app
 ```
 
-- **独立桌面窗选项（`cordis app`）**：支持所有 `server` 参数与 `cordis.config`（含 `--port 0` 自动分配空闲端口）：
+- **自动端口探测**：通过 `bin/cordis`、`bin/cordis.bat` 或双击 `Cordis.app` 启动且未显式传入 `--port` 时（或 `cordis.config` 中配置的端口已被占用时），启动脚本自动在本地 **8000–9000** 范围内探测首个可用端口并透传 `--port` 给 `AgentServer`，多实例并行启动不会冲突。
+- **独立桌面窗选项（`cordis app`）**：支持所有 `server` 参数与 `cordis.config`：
   - **macOS**：打包时自动编译极简原生 `Cordis.app`（约 100 KB，基于系统内置 `WKWebView` + 自定义 Cordis Dock 图标，无需 Chrome，点左上角红 `×` 立即同步停服）；如想强制改用 Chrome `--app` 模式，可设 `CORDIS_APP_BROWSER`；
   - **Windows / Linux**：自动探测本机 Edge / Chrome / Chromium 以 `--app` 无地址栏模式启动（会话持久化在 `~/.cordis/app-profile`），未检测到时降级用系统默认浏览器打开；
   - 可用环境变量：`CORDIS_APP_BROWSER`（指定浏览器）、`CORDIS_APP_SIZE`（默认 `1280,820`）、`CORDIS_APP_PROFILE`（仅 Chrome/Edge 模式）。

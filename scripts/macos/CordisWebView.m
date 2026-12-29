@@ -9,6 +9,84 @@
  */
 #import <Cocoa/Cocoa.h>
 #import <WebKit/WebKit.h>
+#import <arpa/inet.h>
+#import <netinet/in.h>
+#import <sys/socket.h>
+#import <unistd.h>
+
+static BOOL isTcpPortFree(NSString *host, int port) {
+    if (port <= 0 || port > 65535) {
+        return NO;
+    }
+    NSString *effective = (host.length == 0 || [host isEqualToString:@"localhost"])
+        ? @"127.0.0.1" : host;
+    NSString *clean = [effective stringByTrimmingCharactersInSet:
+        [NSCharacterSet characterSetWithCharactersInString:@"[]"]];
+
+    if ([clean containsString:@":"]) {
+        int fd = socket(AF_INET6, SOCK_STREAM, 0);
+        if (fd < 0) return NO;
+        struct sockaddr_in6 addr;
+        memset(&addr, 0, sizeof(addr));
+        addr.sin6_family = AF_INET6;
+        addr.sin6_port = htons((uint16_t)port);
+        if (inet_pton(AF_INET6, clean.UTF8String, &addr.sin6_addr) != 1) {
+            close(fd);
+            return NO;
+        }
+        BOOL ok = (bind(fd, (struct sockaddr *)&addr, sizeof(addr)) == 0);
+        close(fd);
+        return ok;
+    }
+
+    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    if (fd < 0) return NO;
+    struct sockaddr_in addr;
+    memset(&addr, 0, sizeof(addr));
+    addr.sin_family = AF_INET;
+    addr.sin_port = htons((uint16_t)port);
+    if (inet_pton(AF_INET, clean.UTF8String, &addr.sin_addr) != 1) {
+        close(fd);
+        return NO;
+    }
+    BOOL ok = (bind(fd, (struct sockaddr *)&addr, sizeof(addr)) == 0);
+    close(fd);
+    return ok;
+}
+
+static int findAvailablePort(NSString *host, int minPort, int maxPort) {
+    for (int p = minPort; p <= maxPort; p++) {
+        if (isTcpPortFree(host, p)) {
+            return p;
+        }
+    }
+    return -1;
+}
+
+static NSString *readCordisConfigValue(NSURL *configUrl, NSString *targetKey) {
+    NSString *content = [NSString stringWithContentsOfURL:configUrl
+                                                 encoding:NSUTF8StringEncoding
+                                                    error:nil];
+    if (content == nil) return nil;
+    NSString *found = nil;
+    NSArray<NSString *> *lines = [content componentsSeparatedByCharactersInSet:
+        [NSCharacterSet newlineCharacterSet]];
+    for (NSString *raw in lines) {
+        NSString *line = [raw stringByTrimmingCharactersInSet:
+            [NSCharacterSet whitespaceAndNewlineCharacterSet]];
+        if (line.length == 0 || [line hasPrefix:@"#"]) continue;
+        NSRange eq = [line rangeOfString:@"="];
+        if (eq.location == NSNotFound || eq.location == 0) continue;
+        NSString *key = [[line substringToIndex:eq.location]
+            stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
+        NSString *val = [[line substringFromIndex:eq.location + 1]
+            stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
+        if ([key isEqualToString:targetKey]) {
+            found = val;
+        }
+    }
+    return found;
+}
 
 @interface CordisAppDelegate : NSObject <NSApplicationDelegate, WKUIDelegate, WKNavigationDelegate>
 @property (nonatomic, strong) NSWindow *window;
@@ -241,6 +319,27 @@
     }
     [javaArgs addObject:[NSString stringWithFormat:@"-Dcordis.home=%@", distHome.path]];
     [javaArgs addObjectsFromArray:@[@"-jar", jarFile.path, @"server"]];
+
+    NSURL *cfgUrl = [distHome URLByAppendingPathComponent:@"cordis.config"];
+    NSString *bindHost = readCordisConfigValue(cfgUrl, @"bind");
+    if (bindHost.length == 0) {
+        bindHost = @"127.0.0.1";
+    }
+    NSString *cfgPortStr = readCordisConfigValue(cfgUrl, @"port");
+    BOOL useConfiguredPort = NO;
+    if (cfgPortStr.length > 0) {
+        NSInteger cfgPort = [cfgPortStr integerValue];
+        if ([cfgPortStr isEqualToString:@"0"]
+            || (cfgPort > 0 && isTcpPortFree(bindHost, (int)cfgPort))) {
+            useConfiguredPort = YES;
+        }
+    }
+    if (!useConfiguredPort) {
+        int chosen = findAvailablePort(bindHost, 8000, 9000);
+        if (chosen > 0) {
+            [javaArgs addObjectsFromArray:@[@"--port", [NSString stringWithFormat:@"%d", chosen]]];
+        }
+    }
     task.arguments = javaArgs;
 
     NSPipe *pipe = [NSPipe pipe];

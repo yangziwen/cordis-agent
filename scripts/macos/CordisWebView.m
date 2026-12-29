@@ -88,6 +88,47 @@ static NSString *readCordisConfigValue(NSURL *configUrl, NSString *targetKey) {
     return found;
 }
 
+static BOOL hasCordisConfigKey(NSURL *configUrl, NSString *targetKey) {
+    return readCordisConfigValue(configUrl, targetKey) != nil;
+}
+
+/**
+ * 从访达双击启动的 GUI 应用只会拿到极简 PATH（/usr/bin:/bin:/usr/sbin:/sbin），
+ * 补齐常见的 Homebrew / pyenv / conda / 本地 bin 目录，避免 run_script 找不到 python3/python。
+ */
+static NSDictionary<NSString *, NSString *> *buildServerEnvironment(void) {
+    NSMutableDictionary<NSString *, NSString *> *env =
+        [[[NSProcessInfo processInfo] environment] mutableCopy];
+    NSString *home = NSHomeDirectory();
+    NSArray<NSString *> *extras = @[
+        @"/opt/homebrew/bin",
+        @"/opt/homebrew/sbin",
+        @"/usr/local/bin",
+        @"/usr/local/sbin",
+        [home stringByAppendingPathComponent:@".pyenv/shims"],
+        [home stringByAppendingPathComponent:@".local/bin"],
+        [home stringByAppendingPathComponent:@"miniforge3/bin"],
+        [home stringByAppendingPathComponent:@"miniconda3/bin"],
+        [home stringByAppendingPathComponent:@"anaconda3/bin"]
+    ];
+    NSString *currentPath = env[@"PATH"] ?: @"/usr/bin:/bin:/usr/sbin:/sbin";
+    NSArray<NSString *> *existing = [currentPath componentsSeparatedByString:@":"];
+    NSMutableArray<NSString *> *merged = [NSMutableArray array];
+    NSFileManager *fm = [NSFileManager defaultManager];
+    for (NSString *dir in extras) {
+        BOOL isDir = NO;
+        if ([fm fileExistsAtPath:dir isDirectory:&isDir] && isDir && ![existing containsObject:dir]) {
+            [merged addObject:dir];
+        }
+    }
+    [merged addObjectsFromArray:existing];
+    env[@"PATH"] = [merged componentsJoinedByString:@":"];
+    if ([env[@"LANG"] length] == 0) {
+        env[@"LANG"] = @"en_US.UTF-8";
+    }
+    return env;
+}
+
 @interface CordisAppDelegate : NSObject <NSApplicationDelegate, WKUIDelegate, WKNavigationDelegate>
 @property (nonatomic, strong) NSWindow *window;
 @property (nonatomic, strong) WKWebView *webView;
@@ -312,6 +353,7 @@ static NSString *readCordisConfigValue(NSURL *configUrl, NSString *targetKey) {
     NSTask *task = [[NSTask alloc] init];
     task.executableURL = javaBin;
     task.currentDirectoryURL = distHome;
+    task.environment = buildServerEnvironment();
 
     NSMutableArray<NSString *> *javaArgs = [NSMutableArray array];
     if ([self isJava24OrNewer:javaBin]) {
@@ -321,6 +363,28 @@ static NSString *readCordisConfigValue(NSURL *configUrl, NSString *targetKey) {
     [javaArgs addObjectsFromArray:@[@"-jar", jarFile.path, @"server"]];
 
     NSURL *cfgUrl = [distHome URLByAppendingPathComponent:@"cordis.config"];
+    // 访达直接双击启动无法传命令行参数：默认开启完整桌面能力
+    // （写工作区、HTTP、CDP 浏览器、全量域名、python3/python 执行 + 网页人审）；
+    // 若同级 cordis.config 已显式配置某一项，则尊重配置文件，不强制覆盖。
+    if (!hasCordisConfigKey(cfgUrl, @"allow-write")) {
+        [javaArgs addObject:@"--allow-write"];
+    }
+    if (!hasCordisConfigKey(cfgUrl, @"enable-http")) {
+        [javaArgs addObject:@"--enable-http"];
+    }
+    if (!hasCordisConfigKey(cfgUrl, @"enable-cdp")) {
+        [javaArgs addObject:@"--enable-cdp"];
+    }
+    if (!hasCordisConfigKey(cfgUrl, @"allow-host")) {
+        [javaArgs addObjectsFromArray:@[@"--allow-host", @"*"]];
+    }
+    if (!hasCordisConfigKey(cfgUrl, @"allow-exec")) {
+        [javaArgs addObjectsFromArray:@[@"--allow-exec", @"python3", @"--allow-exec", @"python"]];
+        if (!hasCordisConfigKey(cfgUrl, @"exec-approve")) {
+            [javaArgs addObject:@"--exec-approve"];
+        }
+    }
+
     NSString *bindHost = readCordisConfigValue(cfgUrl, @"bind");
     if (bindHost.length == 0) {
         bindHost = @"127.0.0.1";

@@ -1623,9 +1623,10 @@ cordis-java ${VERSION} (${TARGET_ID}) 免安装绿色包
    # export CORDIS_JAVA_BASE_URL=https://api.deepseek.com
    # export CORDIS_JAVA_MODEL=deepseek-flash
 
-   # 方式 A：独立桌面窗口（自动探测 8000-9000 可用端口；macOS 自动使用内置原生 Cordis.app，
-   #         带自定义 Dock 图标、点红×即停服；Linux 或显式设 CORDIS_APP_BROWSER 时走 Chrome/Edge --app 模式）
-   ./bin/cordis app --root ~/agent-ws --enable-cdp --allow-host '*'
+   # 方式 A：直接双击根目录的 Cordis.app（macOS），或命令行启动独立桌面窗口
+   #         双击 Cordis.app 时默认开启：8000-9000 自动选端口、工作区写入、HTTP、CDP、全量域名（*）、
+   #         python3/python 执行（网页人审）；也可在同目录 cordis.config 中按项覆盖
+   ./bin/cordis app --root ~/agent-ws --enable-cdp --allow-host '*' --enable-http --allow-write --allow-exec python3 --exec-approve
 
    # 方式 B：仅启动后台服务（自动探测 8000-9000 可用端口，实际地址见控制台输出）
    ./bin/cordis server --root ~/agent-ws --enable-cdp --allow-host '*'

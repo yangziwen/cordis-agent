@@ -148,7 +148,7 @@ $env:CORDIS_JAVA_APP_ID = "<你的 API Key>"
 
 - **自动端口探测**：通过 `bin/cordis`、`bin/cordis.bat` 或双击 `Cordis.app` 启动且未显式传入 `--port` 时（或 `cordis.config` 中配置的端口已被占用时），启动脚本自动在本地 **8000–9000** 范围内探测首个可用端口并透传 `--port` 给 `AgentServer`，多实例并行启动不会冲突。
 - **独立桌面窗选项（`cordis app`）**：支持所有 `server` 参数与 `cordis.config`：
-  - **macOS**：打包时自动编译极简原生 `Cordis.app`（约 100 KB，基于系统内置 `WKWebView` + 自定义 Cordis Dock 图标，无需 Chrome，点左上角红 `×` 立即同步停服）；如想强制改用 Chrome `--app` 模式，可设 `CORDIS_APP_BROWSER`；
+  - **macOS**：打包时自动编译极简原生 `Cordis.app`（约 100 KB，基于系统内置 `WKWebView` + 自定义 Cordis Dock 图标，无需 Chrome，点左上角红 `×` 立即同步停服）；访达直接双击 `Cordis.app` 时自动探测 8000–9000 空闲端口，并默认开启工作区写入（`--allow-write`）、HTTP（`--enable-http`）、CDP 浏览器（`--enable-cdp`）、全量域名（`--allow-host '*'`）及 `python3`/`python` 执行（带网页审批 `--exec-approve`），且自动补齐常见 Homebrew / pyenv / conda `PATH`（同目录 `cordis.config` 中显式配置的项会优先生效）；如想强制改用 Chrome `--app` 模式，可设 `CORDIS_APP_BROWSER`；
   - **Windows / Linux**：自动探测本机 Edge / Chrome / Chromium 以 `--app` 无地址栏模式启动（会话持久化在 `~/.cordis/app-profile`），未检测到时降级用系统默认浏览器打开；
   - 可用环境变量：`CORDIS_APP_BROWSER`（指定浏览器）、`CORDIS_APP_SIZE`（默认 `1280,820`）、`CORDIS_APP_PROFILE`（仅 Chrome/Edge 模式）。
 - **全局命令**：macOS / Linux 支持软链调用，如 `ln -s "$(pwd)/bin/cordis" /usr/local/bin/cordis`，之后在任意目录直接执行 `cordis app` / `cordis server` / `cordis cli`。

@@ -97,7 +97,8 @@ java -jar target/cordis-java.jar server --no-config          # 临时忽略配�
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | GET | `/` | 网页控制台（单文件 HTML，与 API 同源；classpath 资源 `web/index.html`） |
-| GET | `/health` | 模型、记忆文件（`memory`）、可见工具、技能数、写入策略、会话数、`maxSteps`/`maxTokens`、`compact*`、`http`/`httpScope`（`all`\|`allowlist`\|`deny-all`）、`cdpBrowser`/`cdpScope`/`cdpPages`/`cdpMode`（`local`\|`remote`）/`cdpRemote`/`cdpConnected`、`exec`/`execScope`/`execAllow`/`execTree`/`execApprove`（开启人审时含 `execApproveTimeoutMs`、`execPending`） |
+| GET | `/health` | 模型、网关（`baseUrl`）、凭证状态（`authReady` / `authConfigurable`）、记忆文件（`memory`）、可见工具、技能数、写入策略、会话数、`maxSteps`/`maxTokens`、`compact*`、`http`/`httpScope`（`all`\|`allowlist`\|`deny-all`）、`cdpBrowser`/`cdpScope`/`cdpPages`/`cdpMode`（`local`\|`remote`）/`cdpRemote`/`cdpConnected`、`exec`/`execScope`/`execAllow`/`execTree`/`execApprove`（开启人审时含 `execApproveTimeoutMs`、`execPending`） |
+| POST | `/auth` | `{"apiKey":"...","baseUrl":"可选","model":"可选"}` 以 `max_tokens=1` 实测校验后在内存中热更新凭证/网关/模型（不落盘、不回显 Key；已就绪时 `apiKey` 留空可沿用内存现有 Key） |
 | POST | `/chat` | `{"session":"可选","message":"...","stream":false}` → `{"session","answer","stopReason","steps","toolCalls","elapsedMs","events"}` |
 | POST | `/chat` | 加 `"stream":true` 或 `Accept: text/event-stream` → 逐帧 `data: {"type":...}` |
 | GET | `/stream?session=<id>[&runId=<runId>]` | 断线续接正在运行的 SSE 流（先重放已缓冲事件，再实时续传；无活跃轮次时返回 `204`） |
@@ -140,7 +141,8 @@ java -jar target/cordis-java.jar cli [url] [--no-stream] [--session id] [--resum
 
 - **左栏（历史会话）**：按最近活跃排序，支持切换会话、单条删除、批量选择与批量删除、新建会话，运行中的会话标出「运行中」；当前 `sessionId` 存 `localStorage`（`cordis.session`）。
 - **中间栏（对话区）**：
-  - 顶部状态摘要展示当前模型、工具数、技能数、写入策略、CDP 浏览器模式与范围、HTTP 出网、命令执行/人审、上下文压缩与 debug 状态（鼠标悬停可看含记忆库路径与完整配置项的详情）；
+  - 顶部状态摘要展示当前模型、工具数、技能数、写入策略、CDP 浏览器模式与范围、HTTP 出网、命令执行/人审、上下文压缩与 debug 状态（鼠标悬停可看含网关、记忆库路径与完整配置项的详情）；右侧提供「**更改模型**」按钮，可随时热切换模型、网关地址或 API Key；
+  - **无 Key 启动引导**：若启动时未设置 `CORDIS_JAVA_APP_ID`，打开页面后会自动弹出不可关闭的全屏遮罩要求录入 API Key（同时可修改 `baseUrl` / `model`），经 `POST /auth`（`max_tokens=1` 实测）校验通过后放行，凭证仅存于服务端进程内存、不写本地磁盘或浏览器存储；
   - 终答渲染 Markdown（内置 `marked`，转义原始 HTML、`javascript:` 链接降级、外链 `noopener`），工具调用与结果折叠展示；
   - 对话运行中动态出现红色「停止」按钮（`POST /stop`）；**支持断线续接**：交互过程中刷新页面或切到其他会话再切回时，自动通过 `GET /stream` 重放已产生步骤与文本并继续接收后续流式输出；开启 `--debug` 显示逐轮请求字符数曲线与峰值；开启 `--exec-approve` 在输入框上方弹出实时待审命令卡片；
   - 支持工作区图片直接渲染（`![说明](相对路径)` 自动改写为同源 `/media?path=...`）、截图工具卡片缩略图以及大图查看器（适应/1:1、←/→ 翻图、复制路径、下载）。

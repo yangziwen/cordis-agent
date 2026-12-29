@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CancellationException;
+import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -48,16 +49,23 @@ final class ChatHttpHandler {
 
     private final RunStreamHub runHub;
 
+    private final BooleanSupplier authReadySupplier;
+
     ChatHttpHandler(ServerConfig config, Supplier<SessionService> sessionsSupplier,
-                    RunStreamHub runHub) {
+                    RunStreamHub runHub, BooleanSupplier authReadySupplier) {
         this.config = config;
         this.sessionsSupplier = sessionsSupplier;
         this.runHub = runHub;
+        this.authReadySupplier = authReadySupplier;
     }
 
     void handleChat(HttpExchange exchange) {
         if (!"POST".equalsIgnoreCase(exchange.getRequestMethod())) {
             HttpCodec.writeError(exchange, 405, "use POST");
+            return;
+        }
+        if (!authReadySupplier.getAsBoolean()) {
+            HttpCodec.writeError(exchange, 401, "未配置 API Key，请先在网页控制台录入");
             return;
         }
         String session = "-";

@@ -31,7 +31,15 @@ final class ServerConsole {
                 + (server.legacyMemoryInWorkspace()
                         ? "（沿用工作区内旧库，已禁止文件工具改删；可改用 --memory 移出工作区）"
                         : "（SQLite；问答主干跨重启可续接，工具过程只存档不重发）"));
-        System.out.println("[agent-server] model: " + config.modelName());
+        System.out.println("[agent-server] model: " + server.activeModelName());
+        if (!server.isAuthReady()) {
+            System.out.println("[agent-server] auth: 待录入（未设置 " + AgentServer.ENV_APP_ID
+                    + "，请在网页控制台弹窗录入 API Key；仅存进程内存，不落盘）");
+            if (!isLoopback(config.host())) {
+                System.out.println("[agent-server] ⚠ 绑定了非回环地址 " + config.host()
+                        + "：当前无鉴权，建议优先绑定 127.0.0.1 或通过环境变量提供凭证");
+            }
+        }
         System.out.println("[agent-server] write: "
                 + (config.approval() != null ? "custom gate"
                         : (config.allowWrite() ? "allowed (--allow-write)"

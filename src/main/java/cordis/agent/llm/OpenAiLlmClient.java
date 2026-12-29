@@ -1,8 +1,10 @@
 package cordis.agent.llm;
 
 import java.io.IOException;
+import java.io.InterruptedIOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
@@ -177,6 +179,153 @@ public final class OpenAiLlmClient implements LlmClient, Disposable {
                 throw new IOException("llm response has no body");
             }
             return stream ? readStream(body, onDelta) : readWhole(body);
+        }
+    }
+
+    /**
+     * 轻量探活校验：发送一次 {@code max_tokens=1} 的最小对话请求，
+     * 实测 {@code baseUrl}、{@code apiKey} 与 {@code model} 是否全部有效。
+     *
+     * <p>默认采用与正常对话一致的 {@code stream=true} 协议：一旦收到首个合法的
+     * {@code choices} SSE 分片即刻取消请求并返回成功，避免思考/推理模型或部分网关在
+     * 非流式模式下长时间缓冲导致读超时；若网关忽略 {@code stream=true} 直接返回 JSON，
+     * 同样兼容解析（并放行 {@code finish_reason=length}）。
+     *
+     * @throws IOException 鉴权失败、模型不可用、地址错误或网络超时
+     */
+    public void verify() throws IOException {
+        if (disposed.get()) {
+            throw new IllegalStateException("llm client has been disposed");
+        }
+        ObjectNode payload = mapper.createObjectNode();
+        payload.put("model", model);
+        ArrayNode messages = payload.putArray("messages");
+        ObjectNode user = messages.addObject();
+        user.put("role", "user");
+        user.put("content", "hi");
+        payload.put("max_tokens", 1);
+        payload.put("stream", true);
+
+        RequestBody body = RequestBody.create(JSON_MEDIA, mapper.writeValueAsString(payload));
+        Request request = new Request.Builder()
+                .url(endpoint)
+                .header("Authorization", "Bearer " + apiKey)
+                .header("Accept", "text/event-stream, application/json")
+                .post(body)
+                .build();
+        OkHttpClient probeClient = client.newBuilder()
+                .connectTimeout(10, TimeUnit.SECONDS)
+                .writeTimeout(10, TimeUnit.SECONDS)
+                .readTimeout(20, TimeUnit.SECONDS)
+                .callTimeout(25, TimeUnit.SECONDS)
+                .retryOnConnectionFailure(false)
+                .build();
+        Call call = probeClient.newCall(request);
+        try {
+            Response response = call.execute();
+            try (ResponseBody respBody = response.body()) {
+                if (!response.isSuccessful()) {
+                    throw new IOException("HTTP " + response.code() + " " + explainFailure(respBody));
+                }
+                if (respBody == null) {
+                    throw new IOException("empty response body");
+                }
+                String contentType = response.header("Content-Type", "");
+                if (contentType != null && contentType.toLowerCase(Locale.ROOT)
+                        .contains("text/event-stream")) {
+                    verifyStream(respBody, call);
+                } else {
+                    verifyWhole(respBody);
+                }
+            }
+        } catch (InterruptedIOException e) {
+            String detail = e.getMessage();
+            throw new IOException("请求超时（网关未在规定时间内返回首包，请检查 Base URL、网络或模型名"
+                    + (detail == null || detail.trim().isEmpty() ? "" : "：" + detail) + "）");
+        }
+    }
+
+    private void verifyStream(ResponseBody body, Call call) throws IOException {
+        SseParser parser = new SseParser();
+        BufferedSource source = body.source();
+        boolean sawChoice = false;
+        while (true) {
+            String line = source.readUtf8Line();
+            if (line == null) {
+                break;
+            }
+            SseEvent event = parser.accept(line);
+            if (event == null) {
+                continue;
+            }
+            if (verifySseEvent(event)) {
+                sawChoice = true;
+                // 首包合法即可确认地址/凭证/模型均有效，立即断流避免多余等待
+                call.cancel();
+                return;
+            }
+        }
+        SseEvent tail = parser.flush();
+        if (tail != null && verifySseEvent(tail)) {
+            sawChoice = true;
+        }
+        if (!sawChoice) {
+            throw new IOException("invalid stream response (missing choices)");
+        }
+    }
+
+    private boolean verifySseEvent(SseEvent event) throws IOException {
+        String data = event.data;
+        if (data == null || data.trim().isEmpty()) {
+            return false;
+        }
+        if (STREAM_DONE.equals(data.trim())) {
+            return false;
+        }
+        JsonNode root = readJson(data, "verify stream chunk");
+        checkEmbeddedError(root);
+        JsonNode choices = root.get("choices");
+        return choices != null && choices.isArray() && choices.size() > 0;
+    }
+
+    private void verifyWhole(ResponseBody respBody) throws IOException {
+        String raw = respBody.string();
+        // 兼容个别网关省略 text/event-stream 响应头但实际返回 SSE 文本的情况
+        if (raw.trim().startsWith("data:")) {
+            SseParser parser = new SseParser();
+            boolean sawChoice = false;
+            for (String line : raw.split("\\r?\\n")) {
+                SseEvent event = parser.accept(line);
+                if (event != null && verifySseEvent(event)) {
+                    sawChoice = true;
+                    break;
+                }
+            }
+            if (!sawChoice) {
+                SseEvent tail = parser.flush();
+                if (tail != null && verifySseEvent(tail)) {
+                    sawChoice = true;
+                }
+            }
+            if (!sawChoice) {
+                throw new IOException("invalid stream response (missing choices)");
+            }
+            return;
+        }
+        JsonNode root = readJson(raw, "verify response");
+        checkEmbeddedError(root);
+        JsonNode choices = root.get("choices");
+        if (choices == null || !choices.isArray() || choices.size() == 0) {
+            throw new IOException("invalid response (missing choices): "
+                    + abbreviate(root.toString()));
+        }
+    }
+
+    private static void checkEmbeddedError(JsonNode root) throws IOException {
+        JsonNode error = root.get("error");
+        if (error != null && !error.isNull()) {
+            String msg = text(error.get("message"));
+            throw new IOException(msg != null ? msg : abbreviate(error.toString()));
         }
     }
 

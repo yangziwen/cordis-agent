@@ -99,6 +99,8 @@ mvn test
 | `MemoryAndCompactionTest` | `cordis.agent`：`CompactionPolicy` 阈值与校验、`MemoryService` `qa` 主干分离与尾部自修复、`SessionService` 同会话串行与跨会话并发、`ContextCompactor` 滚动压缩与失败降级 |
 | `KitAndToolAdaptersTest` | `cordis.agent.kit` / 工具适配：`AgentKitPlugin` 级联装配卸载、`HttpKitPlugin`/`ShellKitPlugin` 按 policy 空转与挂载、`run_script` 拒绝转 JSON、`use_skill` 窗口续读与自纠错 |
 | `ServerConfigTest` | `cordis.app`：`ServerConfig.parse` 全参数与 `cordis.config` 解析、互斥校验、`defaultExternalMemoryPath` 路径确定性与清洗 |
+| `RunStreamHubTest` | `cordis.app`：流式事件缓冲与 `delta` 合并、多订阅广播与断连退订、`GET /stream` 刷新续接闭环 |
+| `RuntimeAuthTest` | `cordis.app`：无 Key 启动拦截、内存态 `POST /auth`（`max_tokens=1` 实测校验）、不回显 Key 及运行期切换模型 |
 
 ### 端到端 Demo 回归
 

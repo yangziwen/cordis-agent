@@ -30,7 +30,6 @@ import cordis.agent.browser.cdp.CdpTools;
 import cordis.agent.kit.AgentKitPlugin;
 import cordis.agent.kit.HttpKitPlugin;
 import cordis.agent.kit.ShellKitPlugin;
-import cordis.agent.llm.OpenAiLlmClient;
 import cordis.browser.cdp.CdpBrowserPlugin;
 import cordis.browser.cdp.CdpBrowserService;
 import cordis.core.Context;
@@ -137,6 +136,9 @@ public final class AgentServer implements AutoCloseable {
 
     private LlmClient llm;
 
+    /** 自建的可热更新模型客户端（纯内存持有 API Key）；外部注入自定义 LlmClient 时为 null */
+    private ReloadableLlmClient managedLlm;
+
     /** 只关闭自己创建的模型客户端；外部注入的由宿主负责 */
     private boolean ownsLlm;
 
@@ -159,7 +161,7 @@ public final class AgentServer implements AutoCloseable {
             throw new IllegalArgumentException("config is required");
         }
         this.config = config;
-        this.chatHandler = new ChatHttpHandler(config, this::sessions, runHub);
+        this.chatHandler = new ChatHttpHandler(config, this::sessions, runHub, this::isAuthReady);
         this.workspaceHandler = new WorkspaceHttpHandler(this::filesystem);
     }
 
@@ -188,7 +190,14 @@ public final class AgentServer implements AutoCloseable {
         try {
             ctx = Context.root();
             ownsLlm = config.llm() == null;
-            llm = ownsLlm ? createLlm(config) : config.llm();
+            if (ownsLlm) {
+                managedLlm = new ReloadableLlmClient(config.baseUrl(), config.appId(),
+                        config.model(), config.maxTokens());
+                llm = managedLlm;
+            } else {
+                managedLlm = null;
+                llm = config.llm();
+            }
 
             fibers.add(ctx.registry.use(FileSystemPlugin.INSTANCE,
                     Maps.of("root", root.toString(), "approval", approval(this.memoryPath)))
@@ -246,6 +255,7 @@ public final class AgentServer implements AutoCloseable {
             http.createContext("/reveal", workspaceHandler::handleReveal);
             http.createContext("/media", workspaceHandler::handleMedia);
             http.createContext("/health", this::handleHealth);
+            http.createContext("/auth", this::handleAuth);
             http.createContext("/approvals", this::handleApprovals);
             http.createContext("/chat", chatHandler::handleChat);
             http.createContext("/stream", chatHandler::handleStream);
@@ -324,7 +334,10 @@ public final class AgentServer implements AutoCloseable {
         try {
             ObjectNode body = HttpCodec.JSON.createObjectNode();
             body.put("status", "ok");
-            body.put("model", config.modelName());
+            body.put("model", activeModelName());
+            body.put("baseUrl", activeBaseUrl());
+            body.put("authReady", isAuthReady());
+            body.put("authConfigurable", isAuthConfigurable());
             body.put("root", config.root().toAbsolutePath().toString());
             body.put("memory", memoryPath == null ? "" : memoryPath.toString());
             body.put("skills", skillCount());
@@ -384,6 +397,50 @@ public final class AgentServer implements AutoCloseable {
             HttpCodec.writeJson(exchange, 200, HttpCodec.JSON.writeValueAsBytes(body));
         } catch (Exception e) {
             LOG.warn("health failed", e);
+            HttpCodec.writeError(exchange, 500, HttpCodec.messageOf(e));
+        }
+    }
+
+    /**
+     * 运行期配置/切换模型凭证：{@code POST {"apiKey":"...","baseUrl":"可选","model":"可选"}}。
+     * 先发送 {@code max_tokens=1} 的最小请求实测校验，通过后仅写入进程内存（绝不落盘、绝不回显 Key）。
+     */
+    private void handleAuth(HttpExchange exchange) {
+        if (!"POST".equalsIgnoreCase(exchange.getRequestMethod())) {
+            HttpCodec.writeError(exchange, 405, "use POST");
+            return;
+        }
+        if (managedLlm == null) {
+            HttpCodec.writeError(exchange, 400,
+                    "当前服务使用外部注入的模型客户端，不支持在控制台修改");
+            return;
+        }
+        long startNs = System.nanoTime();
+        String targetUrl = "";
+        String targetModel = "";
+        try {
+            JsonNode request = HttpCodec.JSON.readTree(HttpCodec.readBody(exchange));
+            String apiKey = HttpCodec.text(request, "apiKey");
+            String baseUrl = HttpCodec.text(request, "baseUrl");
+            String model = HttpCodec.text(request, "model");
+            targetUrl = baseUrl.isEmpty() ? managedLlm.baseUrl() : baseUrl;
+            targetModel = model.isEmpty() ? managedLlm.model() : model;
+            managedLlm.configureAndVerify(apiKey, baseUrl, model);
+            ObjectNode body = HttpCodec.JSON.createObjectNode();
+            body.put("ok", true);
+            body.put("authReady", true);
+            body.put("model", managedLlm.model());
+            body.put("baseUrl", managedLlm.baseUrl());
+            HttpCodec.writeJson(exchange, 200, HttpCodec.JSON.writeValueAsBytes(body));
+        } catch (IllegalArgumentException e) {
+            HttpCodec.writeError(exchange, 400, HttpCodec.messageOf(e));
+        } catch (IOException e) {
+            long elapsedMs = (System.nanoTime() - startNs) / 1_000_000L;
+            LOG.warn("model auth verification failed (baseUrl={}, model={}, {}ms): {}",
+                    targetUrl, targetModel, elapsedMs, HttpCodec.messageOf(e));
+            HttpCodec.writeError(exchange, 401, "校验失败：" + HttpCodec.messageOf(e));
+        } catch (Exception e) {
+            LOG.warn("auth update failed", e);
             HttpCodec.writeError(exchange, 500, HttpCodec.messageOf(e));
         }
     }
@@ -454,6 +511,23 @@ public final class AgentServer implements AutoCloseable {
         return config;
     }
 
+    boolean isAuthReady() {
+        return managedLlm == null || managedLlm.isReady();
+    }
+
+    boolean isAuthConfigurable() {
+        return managedLlm != null;
+    }
+
+    String activeModelName() {
+        return managedLlm != null ? managedLlm.model() : config.modelName();
+    }
+
+    String activeBaseUrl() {
+        return managedLlm != null ? managedLlm.baseUrl()
+                : (config.baseUrl() == null ? "" : config.baseUrl());
+    }
+
     boolean legacyMemoryInWorkspace() {
         return legacyMemoryInWorkspace;
     }
@@ -489,21 +563,6 @@ public final class AgentServer implements AutoCloseable {
                 ? config.approval()
                 : (config.allowWrite() ? request -> true : ApprovalGate.denyAll());
         return MemoryStorePolicy.protectMemory(base, resolvedMemoryPath);
-    }
-
-    private static LlmClient createLlm(ServerConfig config) {
-        if (config.appId() == null || config.appId().trim().isEmpty()) {
-            throw new IllegalStateException("missing model credential: set environment"
-                    + " variable " + ENV_APP_ID + ", or pass a LlmClient via"
-                    + " ServerConfig.llm(...)");
-        }
-        if (config.baseUrl() == null || config.baseUrl().trim().isEmpty()) {
-            throw new IllegalStateException("missing LLM gateway: set environment"
-                    + " variable " + ENV_BASE_URL + " or --base-url, or pass a"
-                    + " LlmClient via ServerConfig.llm(...)");
-        }
-        return new OpenAiLlmClient(config.baseUrl(), config.appId(), config.model(), true,
-                config.maxTokens());
     }
 
     // ---------- 命令行入口 ----------

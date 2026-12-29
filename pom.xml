@@ -6,7 +6,7 @@
 
     <groupId>io.github.yangziwen</groupId>
     <artifactId>cordis-java</artifactId>
-    <version>1.0.5-SNAPSHOT</version>
+    <version>1.0.5</version>
     <packaging>jar</packaging>
 
     <name>cordis-java</name>

@@ -95,6 +95,9 @@ static BOOL hasCordisConfigKey(NSURL *configUrl, NSString *targetKey) {
 /**
  * 从访达双击启动的 GUI 应用只会拿到极简 PATH（/usr/bin:/bin:/usr/sbin:/sbin），
  * 补齐常见的 Homebrew / pyenv / conda / 本地 bin 目录，避免 run_script 找不到 python3/python。
+ *
+ * <p>环境变量直接继承当前进程环境（含通过 {@code launchctl setenv CORDIS_JAVA_API_KEY ...}
+ * 注入到当前登录会话的内存态变量），刻意不读取 {@code ~/.zshrc} 等落盘配置。
  */
 static NSDictionary<NSString *, NSString *> *buildServerEnvironment(void) {
     NSMutableDictionary<NSString *, NSString *> *env =

@@ -122,4 +122,4 @@ java -cp target/cordis-java.jar cordis.demo.AgentServerDemo
 
 ## License
 
-Apache License 2.0（见 [pom.xml](pom.xml)）
+Apache License 2.0

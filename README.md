@@ -7,6 +7,7 @@
 [Cordis](https://github.com/cordiverse/cordis) 插件架构的 Java 8 实现，并在此基础上构建了一套纯 Java、零 Node.js 依赖的可运行 AI Agent 基础设施：文件系统沙箱、SQLite 持久化、HTTP / SSE、Skill、纯 CDP 无头浏览器、受控命令执行、多轮工具调用循环，以及开箱即用的 `AgentServer`（HTTP / SSE / Web 控制台）与 `AgentCli`。
 
 📘 **原理教程**：[从 0 构建一个 Agent（13 章）](https://yangziwen.github.io/cordis-java/course/)（本地源码：[docs/docs/course/README.md](docs/docs/course/README.md)）
+
 📖 **使用与参考手册**：[部署与分发](docs/docs/guide/deployment.md) · [服务、接口与客户端参考](docs/docs/guide/server-and-cli.md) · [架构速查、安全与验证清单](docs/docs/guide/architecture-and-testing.md)
 
 <img width="2474" height="1768" alt="Cordis-Java 网页控制台" src="https://github.com/user-attachments/assets/29173977-b420-4573-b49f-719e30b24abf" />
@@ -17,7 +18,7 @@
 
 | 维度 | 要点 |
 |---|---|
-| **插件内核（`cordis.core`）** | 依赖注入（`Component` → 6 态 `Fiber` → `Registry`）、单线程主循环 + 阻塞池无锁调度、一等 `Promise` / `Deferred`、5 种事件派发、`ctx.isolate` 多租户隔离 |
+| **插件内核** | 依赖注入（`Component` → 6 态 `Fiber` → `Registry`）、单线程主循环 + 阻塞池无锁调度、一等 `Promise` / `Deferred`、5 种事件派发、`ctx.isolate` 多租户隔离 |
 | **安全可控的能力层** | 词法 + 符号链接双校验文件沙箱、写前审批、重定向逐跳白名单 HTTP、OkHttp WebSocket 直连纯 CDP 浏览器（无障碍树 `[ref=eN]`，支持本地/远程 Chrome）、argv 不经 shell 的受控脚本执行与人审队列 |
 | **编排与记忆** | 多轮并发工具调用、`maxSteps` 强制收尾、逐 token 流式 SSE、SQLite 持久化（默认按工作区外部隔离在 `~/.cordis/workspaces/...` + 防误删保护）、`qa` 主干与过程分离、长会话滚动 AI 上下文压缩 |
 | **轻量化交付** | 纯 Java 8 基线、无 Node.js 依赖；提供 Fat JAR、同源零构建 Web 控制台、交互式 CLI、Docker 双镜像（内置 / 外置 Chrome）与多平台 `jlink` 免安装绿色包 |

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# 构建 cordis-java 免安装绿色分发包（内置 jlink 裁剪的最小 Java 运行时，
+# 构建 cordis-agent 免安装绿色分发包（内置 jlink 裁剪的最小 Java 运行时，
 # 目标机器无需安装 Java 环境，解压即用）。
 #
 # 支持目标平台（--target）：
@@ -25,7 +25,7 @@
 #   ./scripts/build-dist.sh --target windows                 # Windows x64（交叉打包）
 #   ./scripts/build-dist.sh --target windows --target-jdk ~/jdks/jdk-21-win-x64
 #   ./scripts/build-dist.sh --list-targets                   # 检查各平台在本机的就绪状态
-#   ./scripts/build-dist.sh --skip-build                     # 复用已有 target/cordis-java.jar
+#   ./scripts/build-dist.sh --skip-build                     # 复用已有 target/cordis-agent.jar
 #   ./scripts/build-dist.sh --offline                        # Maven 加 -o 离线构建
 #   ./scripts/build-dist.sh --jdk /path/to/jdk               # 显式指定宿主机 jlink JDK（17+）
 #   ./scripts/build-dist.sh --out dist                       # 指定输出根目录（默认 dist）
@@ -579,9 +579,9 @@ fi
 
 # ---------- 5. 构建 fat jar ----------
 
-JAR_PATH="$REPO_ROOT/target/cordis-java.jar"
+JAR_PATH="$REPO_ROOT/target/cordis-agent.jar"
 if [ "$SKIP_BUILD" -eq 0 ]; then
-    note "执行 Maven 打包（target/cordis-java.jar）..."
+    note "执行 Maven 打包（target/cordis-agent.jar）..."
     MVN_ARGS=(-q -DskipTests package)
     if [ "$MVN_OFFLINE" -eq 1 ]; then
         MVN_ARGS=(-o "${MVN_ARGS[@]}")
@@ -592,7 +592,7 @@ fi
 
 # ---------- 6. jlink 裁剪最小运行时 ----------
 
-BUNDLE_NAME="cordis-java-${VERSION}-${TARGET_ID}"
+BUNDLE_NAME="cordis-agent-${VERSION}-${TARGET_ID}"
 BUNDLE_DIR="$OUT_DIR/$BUNDLE_NAME"
 if [ "$TARGET_OS" = "windows" ]; then
     ARCHIVE_PATH="$OUT_DIR/${BUNDLE_NAME}.zip"
@@ -604,7 +604,7 @@ mkdir -p "$OUT_DIR"
 rm -rf "$BUNDLE_DIR"
 mkdir -p "$BUNDLE_DIR/bin" "$BUNDLE_DIR/lib"
 
-cp "$JAR_PATH" "$BUNDLE_DIR/lib/cordis-java.jar"
+cp "$JAR_PATH" "$BUNDLE_DIR/lib/cordis-agent.jar"
 
 MODULES="$BASE_MODULES"
 if [ -n "$EXTRA_MODULES" ]; then
@@ -648,7 +648,7 @@ write_posix_launcher() {
     cat > "$BUNDLE_DIR/bin/cordis" <<'EOF'
 #!/usr/bin/env bash
 #
-# cordis-java 免安装绿色包统一入口：始终使用随包附带的 runtime/bin/java，
+# cordis-agent 免安装绿色包统一入口：始终使用随包附带的 runtime/bin/java，
 # 不依赖目标机器是否安装 Java 环境。配置文件（cordis.config）由 Java 侧原生解析，
 # 本脚本通过 -Dcordis.home 告知安装根目录（先查同级 cordis.config，再查当前目录）。
 #
@@ -674,7 +674,7 @@ BIN_DIR=$(cd -P "$(dirname "$SOURCE")" && pwd)
 DIST_HOME=$(cd "$BIN_DIR/.." && pwd)
 
 JAVA_BIN="$DIST_HOME/runtime/bin/java"
-JAR="$DIST_HOME/lib/cordis-java.jar"
+JAR="$DIST_HOME/lib/cordis-agent.jar"
 
 note() {
     printf '[cordis] %s\n' "$*" >&2
@@ -689,7 +689,7 @@ fail() {
 [ -f "$JAR" ] || fail "找不到核心包：$JAR"
 
 if [ "${1:-}" = "--version" ] || [ "${1:-}" = "-v" ]; then
-    printf 'cordis-java %s (%s)\n' "@@CORDIS_VERSION@@" "@@TARGET_ID@@"
+    printf 'cordis-agent %s (%s)\n' "@@CORDIS_VERSION@@" "@@TARGET_ID@@"
     "$JAVA_BIN" -version 2>&1 | sed 's/^/  /'
     exit 0
 fi
@@ -1085,7 +1085,7 @@ chcp 65001 >nul 2>&1
 
 for %%I in ("%~dp0..") do set "DIST_HOME=%%~fI"
 set "JAVA_BIN=%DIST_HOME%\runtime\bin\java.exe"
-set "JAR=%DIST_HOME%\lib\cordis-java.jar"
+set "JAR=%DIST_HOME%\lib\cordis-agent.jar"
 set "JVM_EXTRA=@@WIN_NATIVE_FLAG@@ -Dfile.encoding=UTF-8"
 
 if not exist "%JAVA_BIN%" (
@@ -1120,7 +1120,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "%DIST_HOME%\bin\cordis-app.
 exit /b %ERRORLEVEL%
 
 :show_version
-echo cordis-java @@CORDIS_VERSION@@ (@@TARGET_ID@@)
+echo cordis-agent @@CORDIS_VERSION@@ (@@TARGET_ID@@)
 "%JAVA_BIN%" -version
 exit /b 0
 EOF
@@ -1500,7 +1500,7 @@ build_macos_app() {
     <key>CFBundleDisplayName</key>
     <string>Cordis Agent</string>
     <key>CFBundleIdentifier</key>
-    <string>io.github.yangziwen.cordis-java</string>
+    <string>io.github.yangziwen.cordis-agent</string>
     <key>CFBundleVersion</key>
     <string>${VERSION}</string>
     <key>CFBundleShortVersionString</key>
@@ -1577,7 +1577,7 @@ EOF
 
 if [ "$TARGET_OS" = "windows" ]; then
     cat > "$BUNDLE_DIR/README-DIST.txt" <<EOF
-cordis-java ${VERSION} (${TARGET_ID}) 免安装绿色包
+cordis-agent ${VERSION} (${TARGET_ID}) 免安装绿色包
 ====================================================
 
 本包已内置裁剪后的 Java 运行时（runtime\），目标 Windows 机器无需安装 Java。
@@ -1585,10 +1585,10 @@ cordis-java ${VERSION} (${TARGET_ID}) 免安装绿色包
 1. 设置 API Key 并启动（独立桌面窗 / 服务端）
 
    PowerShell：
-     \$env:CORDIS_JAVA_API_KEY = "<你的 API Key>"
+     \$env:CORDIS_API_KEY = "<你的 API Key>"
      # 以下两项可选（默认 https://api.deepseek.com 与 deepseek-flash）：
-     # \$env:CORDIS_JAVA_BASE_URL = "https://api.deepseek.com"
-     # \$env:CORDIS_JAVA_MODEL = "deepseek-flash"
+     # \$env:CORDIS_BASE_URL = "https://api.deepseek.com"
+     # \$env:CORDIS_MODEL = "deepseek-flash"
 
      # 方式 A：无地址栏独立桌面窗口（自动探测 8000-9000 可用端口，调本机 Edge/Chrome --app 模式，关窗自动停服）
      .\bin\cordis.bat app --enable-cdp --allow-host '*' --allow-write --enable-http
@@ -1597,7 +1597,7 @@ cordis-java ${VERSION} (${TARGET_ID}) 免安装绿色包
      .\bin\cordis.bat server --enable-cdp --allow-host '*' --allow-write --enable-http
 
    CMD：
-     set CORDIS_JAVA_API_KEY=<你的 API Key>
+     set CORDIS_API_KEY=<你的 API Key>
      bin\cordis.bat app --enable-cdp --allow-host "*" --allow-write --enable-http
 
 2. 启动命令行客户端
@@ -1612,16 +1612,16 @@ cordis-java ${VERSION} (${TARGET_ID}) 免安装绿色包
 EOF
 else
     cat > "$BUNDLE_DIR/README-DIST.txt" <<EOF
-cordis-java ${VERSION} (${TARGET_ID}) 免安装绿色包
+cordis-agent ${VERSION} (${TARGET_ID}) 免安装绿色包
 ====================================================
 
 本包已内置裁剪后的 Java 运行时（runtime/），无需在目标机器上安装 Java。
 
 1. 快速启动（独立桌面窗 / 服务端）
-   export CORDIS_JAVA_API_KEY=<你的 API Key>
+   export CORDIS_API_KEY=<你的 API Key>
    # 以下两项可选（默认 https://api.deepseek.com 与 deepseek-flash）：
-   # export CORDIS_JAVA_BASE_URL=https://api.deepseek.com
-   # export CORDIS_JAVA_MODEL=deepseek-flash
+   # export CORDIS_BASE_URL=https://api.deepseek.com
+   # export CORDIS_MODEL=deepseek-flash
 
    # 方式 A：直接双击根目录的 Cordis.app（macOS），或命令行启动独立桌面窗口
    #         双击 Cordis.app 时默认开启：8000-9000 自动选端口、工作区写入、HTTP、CDP、全量域名（*）、

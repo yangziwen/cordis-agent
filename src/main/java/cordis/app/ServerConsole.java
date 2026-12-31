@@ -125,7 +125,7 @@ final class ServerConsole {
                 + server.port() + "/");
         System.out.println();
         System.out.println("试试：");
-        System.out.println("  java -jar target/cordis-java.jar cli");
+        System.out.println("  java -jar target/cordis-agent.jar cli");
         System.out.println("  或 curl -s -X POST http://" + config.host() + ":"
                 + server.port() + "/chat \\");
         System.out.println("       -H 'Content-Type: application/json' \\");

@@ -228,8 +228,8 @@ POST /chat  {"session":"alice-2026-11-28","message":"..."}
 ## 9.10 最小验证
 
 ```bash
-java -cp target/cordis-java.jar cordis.demo.MemoryDemo
-java -cp target/cordis-java.jar cordis.demo.AgentHardeningDemo
+java -cp target/cordis-agent.jar cordis.demo.MemoryDemo
+java -cp target/cordis-agent.jar cordis.demo.AgentHardeningDemo
 ```
 
 - `MemoryDemo`：验证对话落库、业务插件卸载重装后历史仍在、`tool_calls` 序列化往返无损；

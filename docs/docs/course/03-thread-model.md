@@ -148,7 +148,7 @@ private final ThreadLocal<Boolean> onMainLoop = new ThreadLocal<>();
 ## 3.8 最小验证
 
 ```bash
-java -cp target/cordis-java.jar cordis.demo.SqliteDemo
+java -cp target/cordis-agent.jar cordis.demo.SqliteDemo
 ```
 
 观察日志里的线程名：`[cordis-worker]` 承担 JDBC 建连与查询，`[cordis-main-loop]` 负责服务登记与事件派发（对应源码：`cordis.core.Scheduler`）。

@@ -4,8 +4,8 @@ package cordis.app;
  * fat jar 的统一入口（Manifest Main-Class），按第一个参数分发：
  *
  * <pre>
- *   java -jar cordis-java.jar server --port 9000 --root ./data
- *   java -jar cordis-java.jar cli http://127.0.0.1:9000 --session my
+ *   java -jar cordis-agent.jar server --port 9000 --root ./data
+ *   java -jar cordis-agent.jar cli http://127.0.0.1:9000 --session my
  * </pre>
  *
  * <p>为什么需要它：fat jar 只有一个 Main-Class，而项目有两个入口
@@ -15,7 +15,7 @@ package cordis.app;
  * （含用法输出与退出码）完全复用。
  *
  * <p>demo 类不在分发范围内，但 fat jar 本身就是完整 classpath：
- * {@code java -cp cordis-java.jar cordis.demo.MemoryDemo} 照样能跑。
+ * {@code java -cp cordis-agent.jar cordis.demo.MemoryDemo} 照样能跑。
  */
 public final class Launcher {
 
@@ -42,14 +42,14 @@ public final class Launcher {
     }
 
     private static void usage() {
-        System.out.println("用法: java -jar cordis-java.jar <server|cli> [选项...]");
+        System.out.println("用法: java -jar cordis-agent.jar <server|cli> [选项...]");
         System.out.println();
         System.out.println("  server   启动 agent 服务（选项见 AgentServer --help："
                 + "--port --root --base-url --model ...）");
         System.out.println("  cli      连接 agent 服务的控制台客户端"
                 + "（选项见 AgentCli --help：--session --resume --no-stream）");
         System.out.println();
-        System.out.println("  例: java -jar cordis-java.jar server --port 9000 --root ./data");
-        System.out.println("      java -jar cordis-java.jar cli http://127.0.0.1:9000");
+        System.out.println("  例: java -jar cordis-agent.jar server --port 9000 --root ./data");
+        System.out.println("      java -jar cordis-agent.jar cli http://127.0.0.1:9000");
     }
 }

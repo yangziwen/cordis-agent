@@ -773,7 +773,7 @@ public class CdpBrowserService extends Service {
      * 找 Chrome 可执行文件。
      *
      * <p>顺序：显式配置（含路径分隔符按路径，否则按 PATH 里的名字）→ 环境变量
-     * {@code CORDIS_JAVA_CDP_CHROME} → 各平台常见安装位置 → PATH 上的常见名字。
+     * {@code CORDIS_CDP_CHROME} → 各平台常见安装位置 → PATH 上的常见名字。
      * 找不到就明确报错，不去偷偷下载。
      */
     static String resolveChrome(String configured) {
@@ -791,7 +791,7 @@ public class CdpBrowserService extends Service {
             }
             throw new IllegalStateException("chrome executable \"" + wanted + "\" not found in PATH");
         }
-        String fromEnv = System.getenv("CORDIS_JAVA_CDP_CHROME");
+        String fromEnv = System.getenv("CORDIS_CDP_CHROME");
         if (fromEnv != null && !fromEnv.trim().isEmpty()) {
             return resolveChrome(fromEnv.trim());
         }
@@ -832,7 +832,7 @@ public class CdpBrowserService extends Service {
             }
         }
         throw new IllegalStateException("no Chrome/Chromium executable found: install Chrome,"
-                + " pass --cdp-chrome <path>, or set CORDIS_JAVA_CDP_CHROME");
+                + " pass --cdp-chrome <path>, or set CORDIS_CDP_CHROME");
     }
 
     private static String findOnPath(String name) {

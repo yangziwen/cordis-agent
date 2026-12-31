@@ -19,7 +19,7 @@ import cordis.util.Maps;
  *
  * 运行方式（与 README 里的 demo 回归一致）：
  *   mvn package
- *   java -cp target/cordis-java.jar cordis.demo.LifecycleDemo
+ *   java -cp target/cordis-agent.jar cordis.demo.LifecycleDemo
  */
 public class LifecycleDemo {
 

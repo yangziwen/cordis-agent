@@ -79,7 +79,7 @@ String run(String arguments) throws Exception;
 第 3 条是「能用」的关键。模型下一步的决策完全依赖这段文本，所以它要**信息密度高、结构稳定、体积可控**。返回一坨 HTML 原文，模型读不懂；返回 `{"ok":true}`，模型什么也干不了。好的形状是：
 
 ```json
-{"path":"README.md","startLine":1,"totalLines":654,"lines":["# cordis-java","","..."]}
+{"path":"README.md","startLine":1,"totalLines":654,"lines":["# cordis-agent","","..."]}
 ```
 
 ## 6.4 失败是数据，不是异常
@@ -188,8 +188,8 @@ final class ReadFileTool implements Tool {
 ## 6.8 最小验证
 
 ```bash
-java -cp target/cordis-java.jar cordis.demo.AgentDemo
-java -cp target/cordis-java.jar cordis.demo.HttpToolDemo
+java -cp target/cordis-agent.jar cordis.demo.AgentDemo
+java -cp target/cordis-agent.jar cordis.demo.HttpToolDemo
 ```
 
 - `AgentDemo`：验证工具热插拔（卸载后模型仍调用 → 回填 `unknown tool`）；

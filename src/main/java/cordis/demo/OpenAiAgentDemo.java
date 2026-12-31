@@ -34,8 +34,8 @@ import cordis.util.Maps;
  * 工具调用聚合 → 本地工具真的被调用。
  *
  * <pre>
- *   CORDIS_JAVA_API_KEY=xxx CORDIS_JAVA_BASE_URL=https://api.deepseek.com \
- *   CORDIS_JAVA_MODEL=deepseek-flash \
+ *   CORDIS_API_KEY=xxx CORDIS_BASE_URL=https://api.deepseek.com \
+ *   CORDIS_MODEL=deepseek-flash \
  *     java -cp target/classes:$(cat /tmp/cp.txt) cordis.demo.OpenAiAgentDemo
  * </pre>
  *
@@ -68,14 +68,14 @@ public final class OpenAiAgentDemo {
     }
 
     public static void main(String[] args) throws Exception {
-        final String apiKey = env("CORDIS_JAVA_API_KEY", null);
+        final String apiKey = env("CORDIS_API_KEY", null);
         if (apiKey == null) {
-            System.out.println("缺少环境变量 CORDIS_JAVA_API_KEY（模型 API Key）");
-            System.out.println("  CORDIS_JAVA_API_KEY=xxx java -cp ... cordis.demo.OpenAiAgentDemo");
+            System.out.println("缺少环境变量 CORDIS_API_KEY（模型 API Key）");
+            System.out.println("  CORDIS_API_KEY=xxx java -cp ... cordis.demo.OpenAiAgentDemo");
             return;
         }
-        final String baseUrl = env("CORDIS_JAVA_BASE_URL", DEFAULT_BASE_URL);
-        final String model = env("CORDIS_JAVA_MODEL", DEFAULT_MODEL);
+        final String baseUrl = env("CORDIS_BASE_URL", DEFAULT_BASE_URL);
+        final String model = env("CORDIS_MODEL", DEFAULT_MODEL);
         final String target = new File(args.length > 0 ? args[0] : "src/main/java/cordis/agent")
                 .getAbsolutePath();
 

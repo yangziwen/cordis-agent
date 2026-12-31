@@ -1819,7 +1819,7 @@
     authLocked = !!locked;
     authTitle.textContent = authLocked ? '配置模型凭证' : '更改模型配置';
     authDesc.textContent = authLocked
-      ? '启动时未检测到 CORDIS_JAVA_API_KEY。请先录入有效的 API Key（可同时调整网关地址与模型），校验通过后即可使用。'
+      ? '启动时未检测到 CORDIS_API_KEY。请先录入有效的 API Key（可同时调整网关地址与模型），校验通过后即可使用。'
       : '可切换模型、网关地址或更新 API Key；若仅切换模型，API Key 留空即可沿用当前内存中的凭证。';
     authKey.value = '';
     authKey.placeholder = authLocked

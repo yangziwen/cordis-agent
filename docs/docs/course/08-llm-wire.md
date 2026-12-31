@@ -164,11 +164,11 @@ readTimeout(stream ? 0 : 300, TimeUnit.SECONDS)
 
 ```bash
 # 离线：流式分片聚合 + OpenAiLlmClient SSE 逐片透传
-java -cp target/cordis-java.jar cordis.demo.AgentDemo
-java -cp target/cordis-java.jar cordis.demo.AgentServerDemo
+java -cp target/cordis-agent.jar cordis.demo.AgentDemo
+java -cp target/cordis-agent.jar cordis.demo.AgentServerDemo
 
-# 联调真实网关（需先导出 CORDIS_JAVA_API_KEY）
-java -cp target/cordis-java.jar cordis.demo.OpenAiAgentDemo
+# 联调真实网关（需先导出 CORDIS_API_KEY）
+java -cp target/cordis-agent.jar cordis.demo.OpenAiAgentDemo
 ```
 
 `AgentServerDemo` 会起一个本地 mock OpenAI SSE 网关，端到端验证 `OpenAiLlmClient` 把 `delta.content` 逐片推到前端、把 `delta.tool_calls` 聚合完整后再交给 loop（对应源码：`cordis.agent.llm.OpenAiLlmClient`、`ToolCallAggregator`）。

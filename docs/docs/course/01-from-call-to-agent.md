@@ -113,7 +113,7 @@ return forcedSummary(history);             // 打满轮数，强制收尾
 不需要 API Key，直接跑离线脚本模型即可亲眼看到「模型提出工具意图 → 宿主执行 → 结果回灌 → 终答」的完整闭环：
 
 ```bash
-java -cp target/cordis-java.jar cordis.demo.AgentDemo
+java -cp target/cordis-agent.jar cordis.demo.AgentDemo
 ```
 
 重点观察输出里 `tool_calls` 到 `tool` 结果再到终答的流转过程（对应核心入口：`cordis.agent.AgentService`）。

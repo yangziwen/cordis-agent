@@ -9,7 +9,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * cordis-java 的一等公民 Promise（对应 TS 的 Promise / jQuery 的 deferred.promise）。
+ * Cordis Agent 的一等公民 Promise（对应 TS 的 Promise / jQuery 的 deferred.promise）。
  *
  * 设计要点：
  * - <b>单线程完成语义</b>：所有状态迁移与回调都在 {@link Scheduler} 主循环上

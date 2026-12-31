@@ -11,9 +11,9 @@
 
 ```bash
 mvn package -DskipTests
-# → target/cordis-java.jar           （约 17 MB，可执行胖包；文件名不含版本，升级不用改命令）
-# → target/cordis-java-<version>.jar （瘦 jar，仅供其他工程作为 Maven 依赖引用）
-#   mvn install / deploy 时胖包以 classifier=fat 上传：cordis-java-<version>-fat.jar
+# → target/cordis-agent.jar           （约 17 MB，可执行胖包；文件名不含版本，升级不用改命令）
+# → target/cordis-agent-<version>.jar （瘦 jar，仅供其他工程作为 Maven 依赖引用）
+#   mvn install / deploy 时胖包以 classifier=fat 上传：cordis-agent-<version>-fat.jar
 ```
 
 > 依赖已存在于本地仓库时，可追加 `-o` 使用离线解析缩短构建时间。
@@ -21,19 +21,19 @@ mvn package -DskipTests
 ### 本地直接启动
 
 ```bash
-export CORDIS_JAVA_API_KEY=<你的 API Key>               # 必填（作为 Bearer Token 发送）
-export CORDIS_JAVA_BASE_URL=https://api.deepseek.com    # 可选，默认 https://api.deepseek.com
-export CORDIS_JAVA_MODEL=deepseek-flash                 # 可选，默认 deepseek-flash
-export CORDIS_JAVA_MAX_TOKENS=8192                      # 可选，单次输出上限；不设则由网关决定
+export CORDIS_API_KEY=<你的 API Key>               # 必填（作为 Bearer Token 发送）
+export CORDIS_BASE_URL=https://api.deepseek.com    # 可选，默认 https://api.deepseek.com
+export CORDIS_MODEL=deepseek-flash                 # 可选，默认 deepseek-flash
+export CORDIS_MAX_TOKENS=8192                      # 可选，单次输出上限；不设则由网关决定
 
 # 启动服务（原生支持当前目录 cordis.config 与 --config / --no-config）
-java -jar target/cordis-java.jar server --port 8787 --root ~/agent-ws --enable-http --allow-host '*'
+java -jar target/cordis-agent.jar server --port 8787 --root ~/agent-ws --enable-http --allow-host '*'
 
 # 启用纯 CDP 无头浏览器（直连本机 Chrome/Chromium/Edge，无需 node）：白名单复用 --allow-host
-java -jar target/cordis-java.jar server --port 8787 --root ~/agent-ws --allow-host '*' --enable-cdp
+java -jar target/cordis-agent.jar server --port 8787 --root ~/agent-ws --allow-host '*' --enable-cdp
 
 # 另开终端启动命令行客户端（或直接打开 http://127.0.0.1:8787/ 网页控制台）
-java -jar target/cordis-java.jar cli
+java -jar target/cordis-agent.jar cli
 ```
 
 - `--allow-host '*'` 仅建议本地调试，**引号不能省**（防止被 shell 当通配符展开）；生产应限定为具体域名如 `--allow-host '*.corp.com'`。
@@ -47,15 +47,15 @@ java -jar target/cordis-java.jar cli
 
 | target / tag | 是否内置 Chrome | 用途 | 预估体积（压缩后 / 未压缩） |
 | --- | --- | --- | --- |
-| `cdp-bundled`（默认）→ `cordis-java:cdp-bundled` | 是（Chrome stable deb） | 单容器开箱即用 | 280–310 MB / ~850 MB |
-| `cdp-remote` → `cordis-java:cdp-remote` | 否 | 连外部/远程浏览器，主镜像轻 | 110–130 MB / ~320 MB |
+| `cdp-bundled`（默认）→ `cordis-agent:cdp-bundled` | 是（Chrome stable deb） | 单容器开箱即用 | 280–310 MB / ~850 MB |
+| `cdp-remote` → `cordis-agent:cdp-remote` | 否 | 连外部/远程浏览器，主镜像轻 | 110–130 MB / ~320 MB |
 
 ```bash
 # 内置 Chrome（默认 target）
-docker build -t cordis-java:cdp-bundled .
+docker build -t cordis-agent:cdp-bundled .
 
 # 不内置 Chrome（连外部 CDP）
-docker build --target cdp-remote -t cordis-java:cdp-remote .
+docker build --target cdp-remote -t cordis-agent:cdp-remote .
 
 # 无额外参数时，Dockerfile 默认内置开发/演示参数：
 #   server --port 8787 --root /data --bind 0.0.0.0 --enable-cdp
@@ -63,19 +63,19 @@ docker build --target cdp-remote -t cordis-java:cdp-remote .
 #          --exec-approve --allow-exec python3 --allow-write
 # 注意：该默认参数放行了全域名/HTTP/写入/python3（需人审）并指定了 --model deepseek-flash
 docker run --rm -p 8787:8787 \
-  -e CORDIS_JAVA_API_KEY=<api-key> -e CORDIS_JAVA_BASE_URL=https://api.deepseek.com \
-  -v "$PWD/agent-ws:/data" cordis-java:cdp-bundled
+  -e CORDIS_API_KEY=<api-key> -e CORDIS_BASE_URL=https://api.deepseek.com \
+  -v "$PWD/agent-ws:/data" cordis-agent:cdp-bundled
 
 # 生产或收紧权限/更换模型时，在镜像名后完整追加参数（会覆盖默认参数分支）
-docker run --rm -p 8787:8787 -e CORDIS_JAVA_API_KEY=... -e CORDIS_JAVA_BASE_URL=... \
-  -v "$PWD/agent-ws:/data" cordis-java:cdp-bundled \
+docker run --rm -p 8787:8787 -e CORDIS_API_KEY=... -e CORDIS_BASE_URL=... \
+  -v "$PWD/agent-ws:/data" cordis-agent:cdp-bundled \
     server --port 8787 --root /data --bind 0.0.0.0 --enable-cdp --allow-host '*.example.com' --enable-http
 
-# 外置浏览器版：无额外参数时自动追加 --cdp-remote ${CORDIS_JAVA_CDP_REMOTE:-http://browser:9222}
+# 外置浏览器版：无额外参数时自动追加 --cdp-remote ${CORDIS_CDP_REMOTE:-http://browser:9222}
 docker run --rm -p 8787:8787 --network cordis \
-  -e CORDIS_JAVA_API_KEY=... -e CORDIS_JAVA_BASE_URL=... \
-  -e CORDIS_JAVA_CDP_REMOTE=http://browser:9222 \
-  -v "$PWD/agent-ws:/data" cordis-java:cdp-remote
+  -e CORDIS_API_KEY=... -e CORDIS_BASE_URL=... \
+  -e CORDIS_CDP_REMOTE=http://browser:9222 \
+  -v "$PWD/agent-ws:/data" cordis-agent:cdp-remote
 ```
 
 ### 容器注意事项
@@ -90,7 +90,7 @@ docker run --rm -p 8787:8787 --network cordis \
 
 ## 3. 免安装绿色包（内置最小 Java 运行时）
 
-如需分发给未安装 Java 环境的机器，可用 `scripts/build-dist.sh` 通过 JDK 17+ 的 `jlink` 裁剪出最小运行时（不含 `java.desktop` 等冗余模块），与 `cordis-java.jar` 和统一入口 `bin/cordis` / `bin/cordis.bat` 打成一个目录及归档包：
+如需分发给未安装 Java 环境的机器，可用 `scripts/build-dist.sh` 通过 JDK 17+ 的 `jlink` 裁剪出最小运行时（不含 `java.desktop` 等冗余模块），与 `cordis-agent.jar` 和统一入口 `bin/cordis` / `bin/cordis.bat` 打成一个目录及归档包：
 
 ```bash
 # 查看各目标平台在本机的就绪状态
@@ -107,17 +107,17 @@ docker run --rm -p 8787:8787 --network cordis \
 ./scripts/build-dist.sh --target windows --skip-build --target-jdk ~/.cordis/jdks/windows-x64
 ```
 
-产物位于 `dist/cordis-java-<version>-<os>-<arch>/` 与同名压缩包（macOS/Linux 为 `.tar.gz`，Windows 为 `.zip`）。拷到目标机器后解压即可启动（目标机无需安装 Java 或 Node.js）：
+产物位于 `dist/cordis-agent-<version>-<os>-<arch>/` 与同名压缩包（macOS/Linux 为 `.tar.gz`，Windows 为 `.zip`）。拷到目标机器后解压即可启动（目标机无需安装 Java 或 Node.js）：
 
 ```bash
 # macOS / Linux
-tar -xzf cordis-java-<version>-<os>-<arch>.tar.gz
-cd cordis-java-<version>-<os>-<arch>
+tar -xzf cordis-agent-<version>-<os>-<arch>.tar.gz
+cd cordis-agent-<version>-<os>-<arch>
 
-# 1. 设置凭证（CORDIS_JAVA_API_KEY 必填；base-url 与 model 已有默认值，按需覆盖）
-export CORDIS_JAVA_API_KEY=<你的 API Key>
-# export CORDIS_JAVA_BASE_URL=https://api.deepseek.com   # 可选，默认值
-# export CORDIS_JAVA_MODEL=deepseek-flash                # 可选，默认值
+# 1. 设置凭证（CORDIS_API_KEY 必填；base-url 与 model 已有默认值，按需覆盖）
+export CORDIS_API_KEY=<你的 API Key>
+# export CORDIS_BASE_URL=https://api.deepseek.com   # 可选，默认值
+# export CORDIS_MODEL=deepseek-flash                # 可选，默认值
 
 # 2. 启动：方式 A（推荐）—— 弹出无地址栏独立桌面窗口（自动探测 8000-9000 可用端口，退出窗口自动停服）
 ./bin/cordis app --root ~/agent-ws --enable-cdp --allow-host '*'
@@ -138,7 +138,7 @@ cp cordis.config.example cordis.config   # 按需修改
 Windows 解压 `.zip` 后使用 PowerShell 启动：
 
 ```powershell
-$env:CORDIS_JAVA_API_KEY = "<你的 API Key>"
+$env:CORDIS_API_KEY = "<你的 API Key>"
 # 独立桌面窗口（自动调本机 Edge/Chrome --app 模式，关窗自动停服）：
 .\bin\cordis.bat app --enable-cdp --allow-host '*' --allow-write --enable-http
 # 或仅启动后台服务：
@@ -148,7 +148,7 @@ $env:CORDIS_JAVA_API_KEY = "<你的 API Key>"
 
 - **自动端口探测**：通过 `bin/cordis`、`bin/cordis.bat` 或双击 `Cordis.app` 启动且未显式传入 `--port` 时（或 `cordis.config` 中配置的端口已被占用时），启动脚本自动在本地 **8000–9000** 范围内探测首个可用端口并透传 `--port` 给 `AgentServer`，多实例并行启动不会冲突。
 - **独立桌面窗选项（`cordis app`）**：支持所有 `server` 参数与 `cordis.config`：
-  - **macOS**：打包时自动编译极简原生 `Cordis.app`（约 100 KB，基于系统内置 `WKWebView` + 自定义 Cordis Dock 图标，无需 Chrome，点左上角红 `×` 立即同步停服）；访达直接双击 `Cordis.app` 时自动探测 8000–9000 空闲端口，不读取 `~/.zshrc` 等落盘脚本（如需免弹窗启动，可用 `launchctl setenv CORDIS_JAVA_API_KEY "<key>"` 注入到当前系统登录会话内存，否则打开窗口后在锁屏弹窗录入、仅存进程内存），并默认开启工作区写入（`--allow-write`）、HTTP（`--enable-http`）、CDP 浏览器（`--enable-cdp`）、全量域名（`--allow-host '*'`）及 `python3`/`python` 执行（带网页审批 `--exec-approve`），且自动补齐常见 Homebrew / pyenv / conda `PATH`（同目录 `cordis.config` 中显式配置的项会优先生效）；如想强制改用 Chrome `--app` 模式，可设 `CORDIS_APP_BROWSER`；
+  - **macOS**：打包时自动编译极简原生 `Cordis.app`（约 100 KB，基于系统内置 `WKWebView` + 自定义 Cordis Dock 图标，无需 Chrome，点左上角红 `×` 立即同步停服）；访达直接双击 `Cordis.app` 时自动探测 8000–9000 空闲端口，不读取 `~/.zshrc` 等落盘脚本（如需免弹窗启动，可用 `launchctl setenv CORDIS_API_KEY "<key>"` 注入到当前系统登录会话内存，否则打开窗口后在锁屏弹窗录入、仅存进程内存），并默认开启工作区写入（`--allow-write`）、HTTP（`--enable-http`）、CDP 浏览器（`--enable-cdp`）、全量域名（`--allow-host '*'`）及 `python3`/`python` 执行（带网页审批 `--exec-approve`），且自动补齐常见 Homebrew / pyenv / conda `PATH`（同目录 `cordis.config` 中显式配置的项会优先生效）；如想强制改用 Chrome `--app` 模式，可设 `CORDIS_APP_BROWSER`；
   - **Windows / Linux**：自动探测本机 Edge / Chrome / Chromium 以 `--app` 无地址栏模式启动（会话持久化在 `~/.cordis/app-profile`），未检测到时降级用系统默认浏览器打开；
   - 可用环境变量：`CORDIS_APP_BROWSER`（指定浏览器）、`CORDIS_APP_SIZE`（默认 `1280,820`）、`CORDIS_APP_PROFILE`（仅 Chrome/Edge 模式）。
 - **全局命令**：macOS / Linux 支持软链调用，如 `ln -s "$(pwd)/bin/cordis" /usr/local/bin/cordis`，之后在任意目录直接执行 `cordis app` / `cordis server` / `cordis cli`。

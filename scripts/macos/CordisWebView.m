@@ -1,11 +1,11 @@
 /*
- * Cordis-Java macOS 极简原生桌面壳（Objective-C + 系统内置 WKWebView，零第三方依赖）。
+ * Cordis Agent macOS 极简原生桌面壳（Objective-C + 系统内置 WKWebView，零第三方依赖）。
  *
  * 两种运行模式：
  * 1. 命令行传入 URL（由 `bin/cordis app` 调用）：打开窗口加载该地址，
  *    点击左上角红 × 或按 Cmd+Q 关闭窗口即退出进程，由外层脚本优雅停止 AgentServer；
  * 2. 访达直接双击 `Cordis.app`（无 URL 参数）：自动定位同级 `runtime/bin/java`
- *    与 `lib/cordis-java.jar` 拉起 AgentServer，等待就绪后加载，关窗时回收子进程。
+ *    与 `lib/cordis-agent.jar` 拉起 AgentServer，等待就绪后加载，关窗时回收子进程。
  */
 #import <Cocoa/Cocoa.h>
 #import <WebKit/WebKit.h>
@@ -96,7 +96,7 @@ static BOOL hasCordisConfigKey(NSURL *configUrl, NSString *targetKey) {
  * 从访达双击启动的 GUI 应用只会拿到极简 PATH（/usr/bin:/bin:/usr/sbin:/sbin），
  * 补齐常见的 Homebrew / pyenv / conda / 本地 bin 目录，避免 run_script 找不到 python3/python。
  *
- * <p>环境变量直接继承当前进程环境（含通过 {@code launchctl setenv CORDIS_JAVA_API_KEY ...}
+ * <p>环境变量直接继承当前进程环境（含通过 {@code launchctl setenv CORDIS_API_KEY ...}
  * 注入到当前登录会话的内存态变量），刻意不读取 {@code ~/.zshrc} 等落盘配置。
  */
 static NSDictionary<NSString *, NSString *> *buildServerEnvironment(void) {
@@ -339,7 +339,7 @@ static NSDictionary<NSString *, NSString *> *buildServerEnvironment(void) {
 - (void)launchBundledServer {
     NSURL *distHome = [[[NSBundle mainBundle] bundleURL] URLByDeletingLastPathComponent];
     NSURL *javaBin = [distHome URLByAppendingPathComponent:@"runtime/bin/java"];
-    NSURL *jarFile = [distHome URLByAppendingPathComponent:@"lib/cordis-java.jar"];
+    NSURL *jarFile = [distHome URLByAppendingPathComponent:@"lib/cordis-agent.jar"];
 
     NSFileManager *fm = [NSFileManager defaultManager];
     if (![fm isExecutableFileAtPath:javaBin.path] || ![fm fileExistsAtPath:jarFile.path]) {
@@ -458,7 +458,7 @@ static NSDictionary<NSString *, NSString *> *buildServerEnvironment(void) {
                 NSString *trimmed = [logText stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
                 NSString *hint = trimmed.length > 0
                     ? trimmed
-                    : [NSString stringWithFormat:@"AgentServer 启动失败（退出码 %d）。请检查环境变量 CORDIS_JAVA_API_KEY 或 cordis.config。", finished.terminationStatus];
+                    : [NSString stringWithFormat:@"AgentServer 启动失败（退出码 %d）。请检查环境变量 CORDIS_API_KEY 或 cordis.config。", finished.terminationStatus];
                 [weakSelf showErrorAndQuitWithTitle:@"Cordis Agent 启动失败" detail:hint];
             });
         }

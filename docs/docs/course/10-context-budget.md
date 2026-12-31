@@ -213,9 +213,9 @@ history   400,000   （工具原文全量重发）→ 已经爆了
 ## 10.9 最小验证
 
 ```bash
-java -cp target/cordis-java.jar cordis.demo.SkillAgentDemo
-java -cp target/cordis-java.jar cordis.demo.CdpBrowserToolDemo
-java -cp target/cordis-java.jar cordis.demo.AgentServerDemo
+java -cp target/cordis-agent.jar cordis.demo.SkillAgentDemo
+java -cp target/cordis-agent.jar cordis.demo.CdpBrowserToolDemo
+java -cp target/cordis-agent.jar cordis.demo.AgentServerDemo
 ```
 
 - `SkillAgentDemo`：验证技能清单注入与 8KB 窗口续读；

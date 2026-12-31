@@ -258,11 +258,11 @@ public void shutdown() {
 
 ```bash
 # 完整端到端回归（38 条断言，含 SSE 流式、三会话并发、人审、压缩与记忆库防护）
-java -cp target/cordis-java.jar cordis.demo.AgentServerDemo
+java -cp target/cordis-agent.jar cordis.demo.AgentServerDemo
 
 # 或直接启动服务并用浏览器打开 http://127.0.0.1:8787/
-export CORDIS_JAVA_API_KEY=<你的 API Key>
-java -jar target/cordis-java.jar server --port 8787 --root ~/agent-ws
+export CORDIS_API_KEY=<你的 API Key>
+java -jar target/cordis-agent.jar server --port 8787 --root ~/agent-ws
 ```
 
 （`AgentServerDemo` 的浏览器段走纯 CDP，无需 node，本机有 Chrome / Chromium / Edge 即可运行；对应源码：`cordis.app.AgentServer`、`AgentCli`。）

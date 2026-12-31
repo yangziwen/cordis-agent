@@ -33,7 +33,7 @@ import cordis.util.Maps;
  *   <li><b>必须跑工作区内的脚本文件</b>：没有文件可跑、或在根外，都拒；</li>
  *   <li><b>沙箱</b>：cwd 用 {@code ../..} 逃不出工作区；</li>
  *   <li><b>策略</b>：不在白名单里的程序抛 {@link ExecDeniedException}；</li>
- *   <li><b>环境变量清洗</b>：子进程只看到白名单变量，{@code CORDIS_JAVA_*}
+ *   <li><b>环境变量清洗</b>：子进程只看到白名单变量，{@code CORDIS_*}
  *       这类密钥不会被一句 {@code env} 读走；</li>
  *   <li><b>超时 + 进程树清理</b>：超时后连孙进程一起杀掉，不留后台 {@code sleep}；</li>
  *   <li><b>输出截断</b>：超上限的部分读完即弃，结果里标 {@code truncated}；</li>
@@ -202,8 +202,8 @@ public final class ShellDemo {
         }
         checks.check("没有白名单之外的变量（共 " + keys.size() + " 个）",
                 leaked.isEmpty(), "泄漏=" + leaked);
-        checks.check("CORDIS_JAVA_* 没有继承",
-                !result.stdout.contains("CORDIS_JAVA_"), "stdout=" + result.stdout);
+        checks.check("CORDIS_* 没有继承",
+                !result.stdout.contains("CORDIS_"), "stdout=" + result.stdout);
         checks.check("PATH 仍然可见", result.stdout.contains("PATH="), "stdout=" + result.stdout);
 
         // 反过来验证：父进程里确实存在、但不在白名单里的变量，子进程一定看不到。

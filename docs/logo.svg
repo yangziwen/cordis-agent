@@ -23,8 +23,8 @@
   <!-- 副标题（更大更醒目） -->
   <text x="200" y="292" text-anchor="middle"
         font-family="'Courier New', monospace"
-        font-size="58" font-weight="700" letter-spacing="10"
+        font-size="52" font-weight="700" letter-spacing="8"
         fill="#F97316">
-    JAVA
+    AGENT
   </text>
 </svg>

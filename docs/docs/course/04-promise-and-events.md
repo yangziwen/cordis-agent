@@ -26,8 +26,8 @@ flowchart LR
   P["消费方"] -.->|"只看得见 promise()"| Q
 ```
 
-- [Deferred](https://github.com/yangziwen/cordis-java/blob/main/src/main/java/cordis/core/Deferred.java) 是**写句柄**，只交给生产方。它有三个方法：`promise()`、`resolve()`、`reject()`。
-- [Promise](https://github.com/yangziwen/cordis-java/blob/main/src/main/java/cordis/core/Promise.java) 是**读视图**，没有完成接口。消费方不可能「顺手把结果改掉」。
+- [Deferred](https://github.com/yangziwen/cordis-agent/blob/main/src/main/java/cordis/core/Deferred.java) 是**写句柄**，只交给生产方。它有三个方法：`promise()`、`resolve()`、`reject()`。
+- [Promise](https://github.com/yangziwen/cordis-agent/blob/main/src/main/java/cordis/core/Promise.java) 是**读视图**，没有完成接口。消费方不可能「顺手把结果改掉」。
 - 完成是幂等的，首个生效。迟到的第二次 `resolve` 被静默忽略——这一点很重要：取消之后任务才跑完，结果不该覆盖已取消的状态。
 
 ## 4.3 回调一定在主循环上
@@ -163,8 +163,8 @@ fiber.effect(...)        // → Disposable
 ## 4.8 最小验证
 
 ```bash
-java -cp target/cordis-java.jar cordis.demo.HttpDemo
-java -cp target/cordis-java.jar cordis.demo.SseDemo
+java -cp target/cordis-agent.jar cordis.demo.HttpDemo
+java -cp target/cordis-agent.jar cordis.demo.SseDemo
 ```
 
 - `HttpDemo`：10 个 200ms 延迟请求并发发出，总耗时接近单次，验证 OkHttp 回调通过 `Deferred` 回到主循环且不阻塞调度器；

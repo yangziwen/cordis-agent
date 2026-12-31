@@ -1,20 +1,20 @@
-# cordis-java 运行镜像（纯 CDP 浏览器引擎，不带 node）：
+# cordis-agent 运行镜像（纯 CDP 浏览器引擎，不带 node）：
 # 浏览器能力只走纯 CDP 引擎，按「是否内置 Chrome」拆成两个 target：
 #
 #   cdp-bundled（默认 target，放最后）— 内置官方 Chrome stable，开箱即用
-#     docker build -t cordis-java:cdp-bundled .
+#     docker build -t cordis-agent:cdp-bundled .
 #     # 内网 Maven 镜像可加：--build-arg MAVEN_MIRROR_URL=https://maven.example.com/repository/public
 #
 #   cdp-remote — 不装 Chrome，只做 CDP 客户端，连外部/远程浏览器
-#     docker build --target cdp-remote -t cordis-java:cdp-remote .
+#     docker build --target cdp-remote -t cordis-agent:cdp-remote .
 #
 # 两者都带 --enable-cdp（纯 CDP 引擎）；区别只在浏览器是内置还是外连。
 #
 # ---------- cdp-bundled 运行示例（默认参数已内置） ----------
 #   docker run --rm -p 8787:8787 \
-#     -e CORDIS_JAVA_API_KEY=<api-key> \
-#     -e CORDIS_JAVA_BASE_URL=https://api.deepseek.com \
-#     -v "$PWD/agent-ws:/data" cordis-java:cdp-bundled
+#     -e CORDIS_API_KEY=<api-key> \
+#     -e CORDIS_BASE_URL=https://api.deepseek.com \
+#     -v "$PWD/agent-ws:/data" cordis-agent:cdp-bundled
 #
 #   无额外参数时的默认 ENTRYPOINT 已内置开发/演示参数：
 #     server --port 8787 --root /data --bind 0.0.0.0 --enable-cdp
@@ -22,8 +22,8 @@
 #            --exec-approve --allow-exec python3 --allow-write
 #   注意：默认放行全域名/HTTP/写入/python3（需人审）并指定了 --model deepseek-flash。
 #   要收紧权限、关闭工具或切换模型，在镜像名后完整追加参数（会覆盖默认参数分支）：
-#   docker run --rm -p 8787:8787 -e CORDIS_JAVA_API_KEY=... -e CORDIS_JAVA_BASE_URL=... \
-#     -v "$PWD/agent-ws:/data" cordis-java:cdp-bundled \
+#   docker run --rm -p 8787:8787 -e CORDIS_API_KEY=... -e CORDIS_BASE_URL=... \
+#     -v "$PWD/agent-ws:/data" cordis-agent:cdp-bundled \
 #       server --port 8787 --root /data --bind 0.0.0.0 \
 #       --enable-cdp --allow-host '*.example.com' --enable-http
 #
@@ -35,11 +35,11 @@
 #       --no-sandbox --disable-dev-shm-usage about:blank
 #
 #   docker run --rm -p 8787:8787 --network cordis \
-#     -e CORDIS_JAVA_API_KEY=<api-key> -e CORDIS_JAVA_BASE_URL=https://api.deepseek.com \
-#     -e CORDIS_JAVA_CDP_REMOTE=http://browser:9222 \
-#     -v "$PWD/agent-ws:/data" cordis-java:cdp-remote
+#     -e CORDIS_API_KEY=<api-key> -e CORDIS_BASE_URL=https://api.deepseek.com \
+#     -e CORDIS_CDP_REMOTE=http://browser:9222 \
+#     -v "$PWD/agent-ws:/data" cordis-agent:cdp-remote
 #
-#   CORDIS_JAVA_CDP_REMOTE 只影响「不给参数」时的默认启动参数（默认 http://browser:9222）；
+#   CORDIS_CDP_REMOTE 只影响「不给参数」时的默认启动参数（默认 http://browser:9222）；
 #   如果自己传完整参数，要自己带上 --cdp-remote <url>。
 #
 # 说明：
@@ -74,7 +74,7 @@ COPY pom.xml .
 RUN mvn -B -q dependency:go-offline
 COPY src ./src
 RUN mvn -B -q -DskipTests package \
- && ls -lh target/cordis-java.jar
+ && ls -lh target/cordis-agent.jar
 
 # ---------- 2) 公共运行时（两个 target 共用） ----------
 FROM eclipse-temurin:8-jre-jammy AS runtime-base
@@ -89,8 +89,8 @@ RUN useradd --create-home --shell /usr/sbin/nologin --uid 10001 cordis \
  && mkdir -p /data /opt/cordis \
  && chown -R cordis:cordis /data /opt/cordis
 
-COPY --from=build /build/target/cordis-java.jar /opt/cordis/cordis-java.jar
-RUN chown cordis:cordis /opt/cordis/cordis-java.jar
+COPY --from=build /build/target/cordis-agent.jar /opt/cordis/cordis-agent.jar
+RUN chown cordis:cordis /opt/cordis/cordis-agent.jar
 
 USER cordis
 WORKDIR /data
@@ -107,17 +107,17 @@ HEALTHCHECK --interval=30s --timeout=3s --start-period=20s --retries=3 \
 FROM runtime-base AS cdp-remote
 
 # 只影响「不给参数」时的默认启动参数；给了参数就原样转发给 Launcher（此时要自己带 --cdp-remote）
-ENV CORDIS_JAVA_CDP_REMOTE=http://browser:9222
+ENV CORDIS_CDP_REMOTE=http://browser:9222
 
 ENTRYPOINT ["sh", "-c", "set -e; \
   if [ \"$#\" -eq 0 ]; then \
     set -- server --port 8787 --root /data --bind 0.0.0.0 \
-      --enable-cdp --cdp-remote \"${CORDIS_JAVA_CDP_REMOTE:-http://browser:9222}\" \
+      --enable-cdp --cdp-remote \"${CORDIS_CDP_REMOTE:-http://browser:9222}\" \
       --allow-host '*' --enable-http \
       --model deepseek-flash --exec-approve \
       --allow-exec python3 --allow-write; \
   fi; \
-  exec java $JAVA_OPTS -jar /opt/cordis/cordis-java.jar \"$@\"", "--"]
+  exec java $JAVA_OPTS -jar /opt/cordis/cordis-agent.jar \"$@\"", "--"]
 
 # ---------- 4) 内置浏览器版（放最后 = 默认 target，行为与原 :cdp 一致） ----------
 FROM runtime-base AS cdp-bundled
@@ -139,4 +139,4 @@ ENTRYPOINT ["sh", "-c", "set -e; \
       --model deepseek-flash --exec-approve \
       --allow-exec python3 --allow-write; \
   fi; \
-  exec java $JAVA_OPTS -jar /opt/cordis/cordis-java.jar \"$@\"", "--"]
+  exec java $JAVA_OPTS -jar /opt/cordis/cordis-agent.jar \"$@\"", "--"]

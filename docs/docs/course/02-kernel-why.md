@@ -111,7 +111,7 @@ static final Component REPO = Component.requires(
         }), "database");
 ```
 
-这条规则的反面同样成立：**依赖消失，fiber 自动卸载**。把 sqlite 插件 dispose 掉，memory 会先卸载，依赖 memory 的会话服务再卸载，级联下去。[LifecycleDemo](https://github.com/yangziwen/cordis-java/blob/main/src/main/java/cordis/demo/LifecycleDemo.java) 演示的就是这个：拆掉数据库，服务器插件自动下线；重新装上，它又自动回来。
+这条规则的反面同样成立：**依赖消失，fiber 自动卸载**。把 sqlite 插件 dispose 掉，memory 会先卸载，依赖 memory 的会话服务再卸载，级联下去。[LifecycleDemo](https://github.com/yangziwen/cordis-agent/blob/main/src/main/java/cordis/demo/LifecycleDemo.java) 演示的就是这个：拆掉数据库，服务器插件自动下线；重新装上，它又自动回来。
 
 ### effect：一切注册都必须可撤销
 
@@ -151,7 +151,7 @@ flowchart LR
 
 > 本小节属于**源码级深潜**，逐帧拆解 `Context` / `Runtime` / `Fiber` 的内部流转。首读可以直接跳到表尾那一句总结，或者先操作一下交互图建立直觉，日后排查生命周期问题时再回来对照。
 
-把上面几节串起来看：`Component` 是定义，`Runtime` 是档案，`Fiber` 是实例，`Service` 是实例对外发布的具名能力，`Context` 把它们串成一棵可继承的树，而这个树上的启停由依赖关系驱动。下面 14 步取自 [LifecycleDemo](https://github.com/yangziwen/cordis-java/blob/main/src/main/java/cordis/demo/LifecycleDemo.java) 里 database / server 那一对插件，每一步都对应源码里的一次状态迁移。
+把上面几节串起来看：`Component` 是定义，`Runtime` 是档案，`Fiber` 是实例，`Service` 是实例对外发布的具名能力，`Context` 把它们串成一棵可继承的树，而这个树上的启停由依赖关系驱动。下面 14 步取自 [LifecycleDemo](https://github.com/yangziwen/cordis-agent/blob/main/src/main/java/cordis/demo/LifecycleDemo.java) 里 database / server 那一对插件，每一步都对应源码里的一次状态迁移。
 
 <iframe src="../diagrams/plugin-assembly-flow.html" title="插件装配与依赖驱动的启停" width="100%" height="670" style="border:1px solid #e1e4e8;border-radius:8px" loading="lazy"></iframe>
 
@@ -242,8 +242,8 @@ public final class ToolService extends Service {
 ## 2.7 最小验证
 
 ```bash
-java -cp target/cordis-java.jar cordis.demo.LifecycleDemo
-java -cp target/cordis-java.jar cordis.demo.TenantDemo
+java -cp target/cordis-agent.jar cordis.demo.LifecycleDemo
+java -cp target/cordis-agent.jar cordis.demo.TenantDemo
 ```
 
 - `LifecycleDemo`：验证依赖驱动挂载、卸载数据库后服务自动级联下线、重装数据库后自动恢复；

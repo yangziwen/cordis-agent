@@ -5,13 +5,13 @@
     <modelVersion>4.0.0</modelVersion>
 
     <groupId>io.github.yangziwen</groupId>
-    <artifactId>cordis-java</artifactId>
-    <version>1.0.5</version>
+    <artifactId>cordis-agent</artifactId>
+    <version>1.0.6</version>
     <packaging>jar</packaging>
 
-    <name>cordis-java</name>
-    <description>cordis（TypeScript 依赖注入/插件框架）核心部分的 Java 改写范例</description>
-    <url>https://github.com/yangziwen/cordis-java</url>
+    <name>Cordis Agent</name>
+    <description>Cordis Agent：基于 Cordis 插件内核的纯 Java AI Agent 运行时与本地桌面工具</description>
+    <url>https://github.com/yangziwen/cordis-agent</url>
 
     <!--
         Maven 中央仓库要求 POM 自带 licenses / developers / scm 三项元数据，
@@ -34,9 +34,9 @@
     </developers>
 
     <scm>
-        <url>https://github.com/yangziwen/cordis-java</url>
-        <connection>scm:git:https://github.com/yangziwen/cordis-java.git</connection>
-        <developerConnection>scm:git:git@github.com:yangziwen/cordis-java.git</developerConnection>
+        <url>https://github.com/yangziwen/cordis-agent</url>
+        <connection>scm:git:https://github.com/yangziwen/cordis-agent.git</connection>
+        <developerConnection>scm:git:git@github.com:yangziwen/cordis-agent.git</developerConnection>
     </scm>
 
     <properties>
@@ -127,14 +127,14 @@
             </plugin>
             <!--
                 fat jar：mvn package 产出两个 jar，文件名固定不随版本漂：
-                  target/cordis-java.jar          ← 合并依赖的可执行 jar（Main-Class = Launcher）
-                  target/cordis-java-<version>.jar ← 只含本工程类的普通 jar
+                  target/cordis-agent.jar          ← 合并依赖的可执行 jar（Main-Class = Launcher）
+                  target/cordis-agent-<version>.jar ← 只含本工程类的普通 jar
 
                 用 outputFile 指定输出路径（而不是让 shade 接管主 artifact）
                 有两个后果，都是刻意选的：
-                - 产物名不包含版本号，文档里写 java -jar cordis-java.jar 一句就够，
+                - 产物名不包含版本号，文档里写 java -jar cordis-agent.jar 一句就够，
                   升级版本不用回头改命令；
-                - 因为不替换主 artifact，不会再生出 original-cordis-java-<version>.jar
+                - 因为不替换主 artifact，不会再生出 original-cordis-agent-<version>.jar
                   这种中间文件，瘦 jar 保留原本的带版本名字。
 
                 - ServicesResourceTransformer 合并 META-INF/services：slf4j 2.x 用
@@ -153,8 +153,8 @@
                             <goal>shade</goal>
                         </goals>
                         <configuration>
-                            <!-- 可执行 jar 固定叫 cordis-java.jar；瘦 jar 保留 cordis-java-<version>.jar -->
-                            <outputFile>${project.build.directory}/cordis-java.jar</outputFile>
+                            <!-- 可执行 jar 固定叫 cordis-agent.jar；瘦 jar 保留 cordis-agent-<version>.jar -->
+                            <outputFile>${project.build.directory}/cordis-agent.jar</outputFile>
                             <createDependencyReducedPom>false</createDependencyReducedPom>
                             <transformers>
                                 <transformer implementation="org.apache.maven.plugins.shade.resource.ManifestResourceTransformer">
@@ -180,13 +180,13 @@
             </plugin>
 
             <!--
-                把 target/cordis-java.jar 作为 classifier=fat 的附件挂到本工程上。
+                把 target/cordis-agent.jar 作为 classifier=fat 的附件挂到本工程上。
 
                 为什么需要这一步：shade 用的是 outputFile 模式（产出固定名、不接管主
                 artifact），产出的 jar 不在 Maven 的 artifact 列表里，install / deploy
                 只会传瘦 jar。attach 之后同一个 GAV 下同时有：
-                  cordis-java-1.0.3.jar      ← 主 artifact，瘦 jar（被其他工程依赖）
-                  cordis-java-1.0.3-fat.jar  ← 附件，可直接 java -jar 运行
+                  cordis-agent-1.0.6.jar      ← 主 artifact，瘦 jar（被其他工程依赖）
+                  cordis-agent-1.0.6-fat.jar  ← 附件，可直接 java -jar 运行
                 引用方要用胖包时显式写 <classifier>fat</classifier>，不会误把胖包当依赖。
 
                 顺序有讲究：必须声明在 shade 之后。两者都绑在 package 阶段，同阶段内
@@ -206,7 +206,7 @@
                         <configuration>
                             <artifacts>
                                 <artifact>
-                                    <file>${project.build.directory}/cordis-java.jar</file>
+                                    <file>${project.build.directory}/cordis-agent.jar</file>
                                     <type>jar</type>
                                     <classifier>fat</classifier>
                                 </artifact>

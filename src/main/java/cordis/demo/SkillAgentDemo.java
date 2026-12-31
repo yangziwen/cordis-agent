@@ -45,7 +45,7 @@ import cordis.util.Maps;
  *       认出 release-notes 技能并加载。</li>
  * </ol>
  *
- * <p>section 3 需要 {@code CORDIS_JAVA_API_KEY} 和 {@code CORDIS_JAVA_BASE_URL}（同
+ * <p>section 3 需要 {@code CORDIS_API_KEY} 和 {@code CORDIS_BASE_URL}（同
  * OpenAiAgentDemo），没设置就跳过；前两个 section 永远执行，可进回归。
  *
  * <p>skill 正文规模的真实数据（本机 48 个 SKILL.md 实测）：最小 1.7KB、
@@ -96,14 +96,14 @@ public final class SkillAgentDemo {
             System.exit(1);
         }
 
-        String apiKey = env("CORDIS_JAVA_API_KEY", null);
-        String baseUrl = env("CORDIS_JAVA_BASE_URL", DEFAULT_BASE_URL);
+        String apiKey = env("CORDIS_API_KEY", null);
+        String baseUrl = env("CORDIS_BASE_URL", DEFAULT_BASE_URL);
         if (apiKey == null) {
-            System.out.println("跳过模型部分：缺少 CORDIS_JAVA_API_KEY"
+            System.out.println("跳过模型部分：缺少 CORDIS_API_KEY"
                     + "（离线断言已全部通过）");
             return;
         }
-        sectionModel(apiKey, baseUrl, env("CORDIS_JAVA_MODEL", DEFAULT_MODEL));
+        sectionModel(apiKey, baseUrl, env("CORDIS_MODEL", DEFAULT_MODEL));
     }
 
     // ---------- 1. 能力层：扫描 / 清单 / 窗口 ----------

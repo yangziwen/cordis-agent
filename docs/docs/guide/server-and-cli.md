@@ -7,9 +7,9 @@
 ## 启动参数一览
 
 ```bash
-export CORDIS_JAVA_API_KEY=<你的 API Key>
-export CORDIS_JAVA_BASE_URL=https://api.deepseek.com   # 可选，默认 https://api.deepseek.com（任意 OpenAI 兼容网关均可）
-java -jar target/cordis-java.jar server [选项]         # 绿色包等价于 ./bin/cordis server [选项]
+export CORDIS_API_KEY=<你的 API Key>
+export CORDIS_BASE_URL=https://api.deepseek.com   # 可选，默认 https://api.deepseek.com（任意 OpenAI 兼容网关均可）
+java -jar target/cordis-agent.jar server [选项]         # 绿色包等价于 ./bin/cordis server [选项]
 ```
 
 | 参数 | 默认 | 说明 |
@@ -17,20 +17,20 @@ java -jar target/cordis-java.jar server [选项]         # 绿色包等价于 ./
 | `--port` | 8787 | `0` = 系统分配 |
 | `--bind` | 127.0.0.1 | 绑定地址 |
 | `--root` | `./agent-workspace` | 工作区（文件系统沙箱边界） |
-| `--memory <file>` | `~/.cordis/workspaces/<目录名>-<8位hash>/memory.db` | SQLite 记忆库路径（对应 `CORDIS_JAVA_MEMORY`）。默认按工作区真实路径隔离并物理脱离工作区；若未指定且工作区内已存在老库 `<root>/memory.db`，自动沿用 |
+| `--memory <file>` | `~/.cordis/workspaces/<目录名>-<8位hash>/memory.db` | SQLite 记忆库路径（对应 `CORDIS_MEMORY`）。默认按工作区真实路径隔离并物理脱离工作区；若未指定且工作区内已存在老库 `<root>/memory.db`，自动沿用 |
 | `--skills` | `<root>/skills` | 技能目录 |
 | `--allow-write` | 关闭 | 未指定时写与删除全部被拒 |
 | `--allow-host <h>` | 无 | 主机白名单，可重复指定；`*` 表示全部放行（仅建议本地调试）。http 与浏览器共用，**本身不装配 http 工具** |
 | `--enable-http` | 关闭 | 装配 `http_get`/`http_post`；**不写就不装配**。单独写时策略为 deny-all（工具在但所有请求都被拒，`/health` 的 `httpScope=deny-all`），再配 `--allow-host` 才放行 |
 | `--enable-cdp` | 关闭 | 装配 8 个 `cdp_*` 工具（纯 CDP 浏览器引擎，不依赖 node）；导航策略复用 `--allow-host` |
-| `--cdp-chrome <path>` | 自动探测 | CDP 引擎用的 Chrome / Chromium / Edge 可执行文件（也可用环境变量 `CORDIS_JAVA_CDP_CHROME`） |
+| `--cdp-chrome <path>` | 自动探测 | CDP 引擎用的 Chrome / Chromium / Edge 可执行文件（也可用环境变量 `CORDIS_CDP_CHROME`） |
 | `--cdp-remote <url>` | 无 | CDP 引擎不启动本地 Chrome，连到外部已运行的浏览器（`http://host:9222`、`host:9222` 或 `ws://...`）；与 `--cdp-chrome` / `--cdp-headful` 互斥；关服务只断连接、不杀对端浏览器 |
 | `--cdp-headful` | 无头模式 | CDP 引擎以有界面模式启动 Chrome，便于观察 |
 | `--allow-exec <prog>` | 无 | 允许模型执行的本机程序名，可重复（`/usr/bin/python3` 会被归一成 `python3`；不接受 `*`）。未配置时不装配 `run_script` |
 | `--exec-timeout` | 60000 | 单次执行超时；到点先 TERM 再 KILL，按 ppid 从叶子到根清理整棵树 |
 | `--exec-approve` | 关闭 | 命令执行前挂在网页控制台或 CLI 上等人确认（默认 120s 无回应即拒绝）。只在白名单内部生效，必须搭配至少一个 `--allow-exec`；绑非回环地址时 banner 会告警 |
 | `--max-steps` | 64 | 单次对话的模型轮数上限；打满后**强制收尾**——不带工具清单再问一次出总结，`stopReason` 仍为 `MAX_STEPS` |
-| `--max-tokens` | 0（不下发） | 单次响应的输出上限（对应 `CORDIS_JAVA_MAX_TOKENS`）；0 表示由网关默认值决定 |
+| `--max-tokens` | 0（不下发） | 单次响应的输出上限（对应 `CORDIS_MAX_TOKENS`）；0 表示由网关默认值决定 |
 | `--compact-keep-head` | 3 | 上下文压缩：保留前 N 轮原文（背景、目标与约束通常在开头定下） |
 | `--compact-keep-tail` | 10 | 上下文压缩：保留最近 N 轮原文（维持近期对话的精确细节） |
 | `--compact-trigger-turns` | 30 | 上下文压缩触发轮数阈值（有效未压缩轮数 ≥ 该值且存在中间段时触发）；`0` 表示关闭按轮触发 |
@@ -66,10 +66,10 @@ debug = false
 支持的配置键：`port`、`bind`、`root`、`memory`、`skills`、`model`、`base-url`、`max-steps`、`max-tokens`、`exec-timeout`、`compact-keep-head`、`compact-keep-tail`、`compact-trigger-turns`、`compact-trigger-chars`、`allow-host`、`allow-exec`、`enable-http`、`enable-cdp`、`cdp-chrome`、`cdp-remote`、`cdp-headful`、`exec-approve`、`no-compact`、`allow-write`、`debug`。
 
 ```bash
-java -jar target/cordis-java.jar server                      # 全部按当前目录 cordis.config 来
-java -jar target/cordis-java.jar server --port 9000          # 命令行覆盖文件里的 port
-java -jar target/cordis-java.jar server --config /tmp/x.cfg  # 或用环境变量 CORDIS_CONFIG
-java -jar target/cordis-java.jar server --no-config          # 临时忽略配置文件
+java -jar target/cordis-agent.jar server                      # 全部按当前目录 cordis.config 来
+java -jar target/cordis-agent.jar server --port 9000          # 命令行覆盖文件里的 port
+java -jar target/cordis-agent.jar server --config /tmp/x.cfg  # 或用环境变量 CORDIS_CONFIG
+java -jar target/cordis-agent.jar server --no-config          # 临时忽略配置文件
 ```
 
 优先级从高到低：**命令行 → `cordis.config` → 环境变量 → 程序默认值**。三个边界行为：
@@ -84,7 +84,7 @@ java -jar target/cordis-java.jar server --no-config          # 临时忽略配�
 
 会话历史默认按工作区真实路径隔离落在 **`~/.cordis/workspaces/<目录名>-<8位hash>/memory.db`**（SQLite 文件），物理脱离工作区沙箱，重启进程以同一 `--root` 启动会自动命中同一份库而不丢历史。
 
-- **自定义路径**：可通过 `--memory <file>`、`CORDIS_JAVA_MEMORY` 或 `cordis.config` 中的 `memory = ...` 覆盖（如多工作区共享单库）。
+- **自定义路径**：可通过 `--memory <file>`、`CORDIS_MEMORY` 或 `cordis.config` 中的 `memory = ...` 覆盖（如多工作区共享单库）。
 - **老工作区兼容**：未显式指定 `--memory` 时，若检测到工作区内已存在历史遗留的 `<root>/memory.db`，自动沿用并在日志与 banner 中给出迁移提示。
 - **防误删硬保护**：即使记忆库位于工作区内且开启 `--allow-write`，`AgentServer` 仍在 `ApprovalGate` 层硬拒绝针对当前记忆库及其 `-wal` / `-shm` / `-journal` 附属文件的写、改、删操作。
 - **问答主干（`qa=1`）**：所有消息全文落库，但每轮重发给模型的只有 `qa=1` 问答主干，工具返回的大段原文不再反复计 token（详见 [第 09 章](../course/09-memory.md)）。
@@ -125,7 +125,7 @@ java -jar target/cordis-java.jar server --no-config          # 临时忽略配�
 ## AgentCli
 
 ```bash
-java -jar target/cordis-java.jar cli [url] [--no-stream] [--session id] [--resume]
+java -jar target/cordis-agent.jar cli [url] [--no-stream] [--session id] [--resume]
 ```
 
 默认读取 SSE 逐帧输出；`--no-stream` 回退一次性 JSON；`--session` 指定会话；`--resume` 续用上次保存的 session id（存在当前目录 `.agent-cli-session`）；内置命令：`/help` `/health` `/history` `/reset` `/approve` `/deny` `/exit`。
@@ -142,7 +142,7 @@ java -jar target/cordis-java.jar cli [url] [--no-stream] [--session id] [--resum
 - **左栏（历史会话）**：按最近活跃排序，支持切换会话、单条删除、批量选择与批量删除、新建会话，运行中的会话标出「运行中」；当前 `sessionId` 存 `localStorage`（`cordis.session`）。
 - **中间栏（对话区）**：
   - 顶部状态摘要展示当前模型、工具数、技能数、写入策略、CDP 浏览器模式与范围、HTTP 出网、命令执行/人审、上下文压缩与 debug 状态（鼠标悬停可看含网关、记忆库路径与完整配置项的详情）；右侧提供「**更改模型**」按钮，可随时热切换模型、网关地址或 API Key；
-  - **无 Key 启动引导**：若启动时未设置 `CORDIS_JAVA_API_KEY`，打开页面后会自动弹出不可关闭的全屏遮罩要求录入 API Key（同时可修改 `baseUrl` / `model`），经 `POST /auth`（`max_tokens=1` 实测）校验通过后放行，凭证仅存于服务端进程内存、不写本地磁盘或浏览器存储；
+  - **无 Key 启动引导**：若启动时未设置 `CORDIS_API_KEY`，打开页面后会自动弹出不可关闭的全屏遮罩要求录入 API Key（同时可修改 `baseUrl` / `model`），经 `POST /auth`（`max_tokens=1` 实测）校验通过后放行，凭证仅存于服务端进程内存、不写本地磁盘或浏览器存储；
   - 终答渲染 Markdown（内置 `marked`，转义原始 HTML、`javascript:` 链接降级、外链 `noopener`），工具调用与结果折叠展示；
   - 对话运行中动态出现红色「停止」按钮（`POST /stop`）；**支持断线续接**：交互过程中刷新页面或切到其他会话再切回时，自动通过 `GET /stream` 重放已产生步骤与文本并继续接收后续流式输出；开启 `--debug` 显示逐轮请求字符数曲线与峰值；开启 `--exec-approve` 在输入框上方弹出实时待审命令卡片；
   - 支持工作区图片直接渲染（`![说明](相对路径)` 自动改写为同源 `/media?path=...`）、截图工具卡片缩略图以及大图查看器（适应/1:1、←/→ 翻图、复制路径、下载）。
@@ -152,7 +152,7 @@ java -jar target/cordis-java.jar cli [url] [--no-stream] [--session id] [--resum
 
 ## 在自有 Java 代码中嵌入装配
 
-不启动 `AgentServer`、直接把 `cordis-java` 作为库嵌入时的最小装配：
+不启动 `AgentServer`、直接把 `cordis-agent` 作为库嵌入时的最小装配：
 
 ```java
 Context root = Context.root();   // 内置 Scheduler：cordis-main-loop + cordis-worker

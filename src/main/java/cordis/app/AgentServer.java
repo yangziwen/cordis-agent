@@ -51,11 +51,11 @@ import cordis.util.Maps;
  * 工作区与控制台接口。配套控制台客户端见 {@link AgentCli}，配置见 {@link ServerConfig}。
  *
  * <pre>
- *   export CORDIS_JAVA_API_KEY=xxx
- *   java -jar target/cordis-java.jar server --port 9000 --root ~/agent-ws --allow-write
+ *   export CORDIS_API_KEY=xxx
+ *   java -jar target/cordis-agent.jar server --port 9000 --root ~/agent-ws --allow-write
  *
  *   # 另一个终端
- *   java -jar target/cordis-java.jar cli
+ *   java -jar target/cordis-agent.jar cli
  * </pre>
  *
  * <h3>职责拆分（包内协作类）</h3>
@@ -83,17 +83,17 @@ public final class AgentServer implements AutoCloseable {
 
     public static final String DEFAULT_MODEL = "deepseek-flash";
 
-    public static final String ENV_API_KEY = "CORDIS_JAVA_API_KEY";
+    public static final String ENV_API_KEY = "CORDIS_API_KEY";
 
-    public static final String ENV_BASE_URL = "CORDIS_JAVA_BASE_URL";
+    public static final String ENV_BASE_URL = "CORDIS_BASE_URL";
 
-    public static final String ENV_MODEL = "CORDIS_JAVA_MODEL";
+    public static final String ENV_MODEL = "CORDIS_MODEL";
 
     /** 单次响应的输出上限（{@code max_tokens}）。不设则不下发，由网关默认值决定 */
-    public static final String ENV_MAX_TOKENS = "CORDIS_JAVA_MAX_TOKENS";
+    public static final String ENV_MAX_TOKENS = "CORDIS_MAX_TOKENS";
 
     /** 显式指定记忆库 SQLite 路径（等价于 {@code --memory}） */
-    public static final String ENV_MEMORY = "CORDIS_JAVA_MEMORY";
+    public static final String ENV_MEMORY = "CORDIS_MEMORY";
 
     /** 显式指定配置文件路径（等价于 {@code --config}） */
     public static final String ENV_CONFIG = "CORDIS_CONFIG";
@@ -105,7 +105,7 @@ public final class AgentServer implements AutoCloseable {
     public static final String PROP_HOME = "cordis.home";
 
     /** CDP 引擎的 Chrome 路径（等价于 --cdp-chrome） */
-    static final String ENV_CDP_CHROME = "CORDIS_JAVA_CDP_CHROME";
+    static final String ENV_CDP_CHROME = "CORDIS_CDP_CHROME";
 
     private static final int HTTP_THREADS = 16;
 

@@ -578,7 +578,7 @@ public final class OpenAiLlmClient implements LlmClient, Disposable {
                     + ") carries truncated arguments (" + arguments.length() + " chars): "
                     + abbreviate(arguments)
                     + " — the reply hit max_tokens before the JSON closed;"
-                    + " raise max_tokens (CORDIS_JAVA_MAX_TOKENS) or write the file"
+                    + " raise max_tokens (CORDIS_MAX_TOKENS) or write the file"
                     + " in several smaller calls", e);
         }
     }

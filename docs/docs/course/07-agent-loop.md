@@ -241,8 +241,8 @@ result = new AgentResult("", StopReason.CANCELLED, steps, toolCalls);
 ## 7.11 最小验证
 
 ```bash
-java -cp target/cordis-java.jar cordis.demo.AgentDemo
-java -cp target/cordis-java.jar cordis.demo.AgentHardeningDemo
+java -cp target/cordis-agent.jar cordis.demo.AgentDemo
+java -cp target/cordis-agent.jar cordis.demo.AgentHardeningDemo
 ```
 
 - `AgentDemo`：离线验证多轮工具调用、并发执行、热插拔、取消与流式分片聚合；

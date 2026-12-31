@@ -146,11 +146,11 @@ if (!anchor.toRealPath().startsWith(root)) { throw } // 真实路径校验
 ## 5.7 最小验证
 
 ```bash
-java -cp target/cordis-java.jar cordis.demo.FsAgentDemo
-java -cp target/cordis-java.jar cordis.demo.SkillAgentDemo
+java -cp target/cordis-agent.jar cordis.demo.FsAgentDemo
+java -cp target/cordis-agent.jar cordis.demo.SkillAgentDemo
 ```
 
-两条命令在未设置 `CORDIS_JAVA_API_KEY` 时会自动跳过真实模型段，离线跑完文件系统沙箱/审批/大小上限以及技能扫描/清单/8KB 窗口续读断言（对应源码：`cordis.fs.FileSystemService`、`cordis.skill.SkillService`、`cordis.sqlite.SqlitePlugin`）。
+两条命令在未设置 `CORDIS_API_KEY` 时会自动跳过真实模型段，离线跑完文件系统沙箱/审批/大小上限以及技能扫描/清单/8KB 窗口续读断言（对应源码：`cordis.fs.FileSystemService`、`cordis.skill.SkillService`、`cordis.sqlite.SqlitePlugin`）。
 
 ## 5.8 代价
 

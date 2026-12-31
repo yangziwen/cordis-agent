@@ -56,7 +56,7 @@ public class ShellPolicyAndServiceTest {
     public void shellServiceSandboxInlineBlockAndTimeout() throws Exception {
         Path ws = tmp.newFolder("shell-ws").toPath();
         Files.write(ws.resolve("ok.sh"),
-                "echo hello:$1\necho apikey=$CORDIS_JAVA_API_KEY\n".getBytes(StandardCharsets.UTF_8));
+                "echo hello:$1\necho apikey=$CORDIS_API_KEY\n".getBytes(StandardCharsets.UTF_8));
         Files.write(ws.resolve("slow.sh"),
                 "sleep 5\n".getBytes(StandardCharsets.UTF_8));
 

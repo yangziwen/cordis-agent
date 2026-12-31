@@ -39,7 +39,7 @@ import cordis.util.Sets;
  * 运行：
  * <pre>
  *   mvn compile
- *   java -cp target/classes:cordis-java.jar:okhttp.jar:okio.jar cordis.demo.HttpDemo
+ *   java -cp target/classes:cordis-agent.jar:okhttp.jar:okio.jar cordis.demo.HttpDemo
  * </pre>
  */
 public class HttpDemo {

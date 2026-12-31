@@ -19,7 +19,7 @@ import cordis.fs.ApprovalGate;
  *
  * <p>路径解析规则：
  * <ol>
- *   <li>显式传了 {@code --memory} / {@code Config.memory} / {@code CORDIS_JAVA_MEMORY} → 直接使用；</li>
+ *   <li>显式传了 {@code --memory} / {@code Config.memory} / {@code CORDIS_MEMORY} → 直接使用；</li>
  *   <li>未显式指定但工作区内已存在老库 {@code <root>/memory.db} → 自动沿用，避免升级后丢历史；</li>
  *   <li>否则按工作区真实路径计算 {@code ~/.cordis/workspaces/<目录名>-<8位hash>/memory.db}，
  *       物理脱离工作区沙箱，防止模型或脚本误删。</li>

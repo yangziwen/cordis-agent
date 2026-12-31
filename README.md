@@ -1,5 +1,5 @@
 <div align="center">
-    <img src="https://yangziwen.github.io/cordis-agent/logo.png" alt="Cordis Agent" width="240" style="margin: 0 auto">
+    <img src="https://yangziwen.github.io/cordis-agent/logo.png?v=1" alt="Cordis Agent" width="240" style="margin: 0 auto">
 </div>
 
 # Cordis Agent
